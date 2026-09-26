@@ -92,7 +92,6 @@ class MyCart extends Page implements HasActions, HasSchemas
     protected function getHeaderActions(): array
     {
         return [
-            $this->addItemAction(),
             Action::make('openRound')
                 ->label('Zur Runde')
                 ->icon(Heroicon::OutlinedArrowTopRightOnSquare)
