@@ -24,7 +24,7 @@ Weggabelungen so entschieden habe.
 | TailwindCSS  | 4       | Filament-Theme |
 | Deployer     | 8       | mit [`mmoollllee/laravel-deployer`](https://github.com/mmoollllee/laravel-deployer) für Plesk |
 | Profil       | 0.1     | [`mmoollllee/filament-user-profile`](https://github.com/mmoollllee/filament-user-profile): Profilseite, Profilfotos, Initialen-Avatare |
-| Datumsfelder | dev     | [`codewithkyrian/filament-date-range`](https://github.com/mmoollllee/filament-date-range) aus dem eigenen Fork (Branch `feat/l13+performance`, wie in nest): Abholtermine als Zeitfenster, Zeitplan im Einzeldatum-Modus (`singleDate()`), Daten auch eintippbar (`editableInputs()`, global in `AppServiceProvider`) |
+| Datumsfelder | dev     | [`codewithkyrian/filament-date-range`](https://github.com/mmoollllee/filament-date-range) aus dem eigenen Fork (Branch `main`, wie in nest): Abholtermine als Zeitfenster, Zeitplan im Einzeldatum-Modus (`singleDate()`), Daten auch eintippbar (`editableInputs()`, global in `AppServiceProvider`) |
 
 Weitere Composer-Pakete gibt es nur fürs Deployment (siehe §18).
 Plugin-Empfehlungen siehe Ende dieses Dokuments.
