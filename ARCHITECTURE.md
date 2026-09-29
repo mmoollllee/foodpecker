@@ -764,7 +764,8 @@ erzwingt die App https für alle generierten Links.
   einfacher zu testen und für Herd praktischer.
 - **Kein Vue/React-SPA-Frontend.** Filament reicht für die Verwaltungs-UI.
 - **Keine PWA, kein Push.** Manuelle E-Mails sind Konzept-Anforderung. Nur
-  ein Web-App-Manifest (`public/manifest.json`, Icons unter `public/icons/`)
+  ein Web-App-Manifest (`public/manifest.json`, Icons unter `public/app-icons/`
+  — `/icons/` belegt Apache auf dem Server für seine eigenen Symbole)
   gibt Name und Icon für den Home-Bildschirm — ohne Service Worker und mit
   `display: minimal-ui`: Neu laden und Zurück bleiben erreichbar, weil
   Änderungen anderer erst nach einem Refresh erscheinen.

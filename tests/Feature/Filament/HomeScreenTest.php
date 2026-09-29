@@ -16,7 +16,9 @@ it('lets phones add Foodpecker to the home screen with its name and icon', funct
         ->and(public_path('apple-touch-icon.png'))->toBeFile()
         ->and(public_path('favicon.svg'))->toBeFile();
 
+    // Apache serves its own symbols under /icons/ on the server, which hides a folder of that name.
     foreach ($manifest['icons'] as $icon) {
-        expect(public_path($icon['src']))->toBeFile();
+        expect(public_path($icon['src']))->toBeFile()
+            ->and($icon['src'])->not->toStartWith('icons/');
     }
 });
