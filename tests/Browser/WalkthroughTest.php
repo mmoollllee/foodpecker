@@ -201,7 +201,7 @@ it('rendert die abgeschlossene Runde mit Zahlungen und Abholungen', function () 
         ->screenshot(filename: '11-completed-round', fullPage: true);
 });
 
-it('shows somebody who still has to pay the lead\'s account with a GiroCode', function () {
+it('shows somebody who still has to pay the lead\'s account to copy', function () {
     $aylin = User::where('email', 'aylin@foodpecker.test')->firstOrFail();
     $round = Round::where('title', 'Frühjahr-Bestellung 2026')->firstOrFail();
     $proposal = $round->proposals()->where('title', 'like', 'Vorschlag A%')->firstOrFail();
@@ -213,10 +213,9 @@ it('shows somebody who still has to pay the lead\'s account with a GiroCode', fu
     visit("/g/speisekammer-schoeneberg/rounds/{$round->id}")
         ->assertSee('DE33 1002 0500 0001 2345 67')
         ->assertSee('Frühjahr-Bestellung 2026 – Aylin Yıldız')
-        ->assertVisible('img[alt^="GiroCode"]')
         ->click('dd:has-text("DE33") button')
         ->assertNoJavaScriptErrors()
-        ->screenshot(filename: '11b-payment-with-girocode', fullPage: true);
+        ->screenshot(filename: '11b-payment-bank-details', fullPage: true);
 });
 
 it('lässt sich mit dem Tenant-Switcher zur zweiten Gruppe wechseln', function () {

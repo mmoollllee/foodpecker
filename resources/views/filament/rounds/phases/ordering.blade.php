@@ -23,7 +23,7 @@
         @else
             @include('filament.rounds.partials.supplier-order-progress', ['round' => $round])
 
-            <div class="mt-4 grid gap-4 lg:grid-cols-2">
+            <div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
                 @foreach ($itemsBySupplier as $supplierId => $items)
                     @php
                         $supplierName = $items->first()->product?->supplier?->name ?? '—';
@@ -53,11 +53,12 @@
                                         <tr>
                                             <td class="py-1.5 pe-3">
                                                 {{ $item->product?->name }}
+                                                <span class="text-xs text-gray-500 max-sm:block sm:hidden">{{ $package->count }} × {{ $package->label }}</span>
                                                 @if ($package->article_number)
                                                     <span class="block text-xs text-gray-500">Art.-Nr. {{ $package->article_number }}</span>
                                                 @endif
                                             </td>
-                                            <td class="whitespace-nowrap px-3 py-1.5 text-gray-500">{{ $package->count }} × {{ $package->label }}</td>
+                                            <td class="whitespace-nowrap px-3 py-1.5 text-gray-500 max-sm:hidden">{{ $package->count }} × {{ $package->label }}</td>
                                             <td class="whitespace-nowrap py-1.5 ps-3 text-end tabular-nums">{{ Money::format($package->totalPriceCents()) }}</td>
                                         </tr>
                                     @endforeach
@@ -66,12 +67,14 @@
                             <tfoot class="border-t border-gray-200 font-semibold dark:border-white/10">
                                 @if ($shipping = $chosen->shippingCentsFor((int) $supplierId))
                                     <tr class="text-xs font-normal text-gray-500">
-                                        <td class="py-1 pe-3" colspan="2">Versand</td>
+                                        <td class="py-1 pe-3 max-sm:hidden" colspan="2">Versand</td>
+                                        <td class="py-1 pe-3 sm:hidden">Versand</td>
                                         <td class="whitespace-nowrap py-1 ps-3 text-end tabular-nums">{{ Money::format($shipping) }}</td>
                                     </tr>
                                 @endif
                                 <tr>
-                                    <td class="py-1.5 pe-3" colspan="2">Summe Ware</td>
+                                    <td class="py-1.5 pe-3 max-sm:hidden" colspan="2">Summe Ware</td>
+                                    <td class="py-1.5 pe-3 sm:hidden">Summe Ware</td>
                                     <td class="whitespace-nowrap py-1.5 ps-3 text-end tabular-nums">{{ Money::format((int) $items->sum('total_price_cents')) }}</td>
                                 </tr>
                             </tfoot>

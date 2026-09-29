@@ -21,7 +21,7 @@
                     <span>{{ $round->title }}</span>
                     <div class="flex items-center gap-2">
                         <x-filament::badge :color="$round->phase->getColor()" size="sm">{{ $round->phase->getLabel() }}</x-filament::badge>
-                        <a href="{{ $roundUrl($round) }}" class="text-xs font-normal text-gray-500 underline hover:text-primary-600">Zur Runde →</a>
+                        <a href="{{ $roundUrl($round) }}" class="-my-1.5 py-1.5 text-xs font-normal text-gray-500 underline hover:text-primary-600">Zur Runde →</a>
                     </div>
                 </div>
             </x-slot>
@@ -37,7 +37,7 @@
                     <thead class="border-b border-gray-200 text-left dark:border-white/10">
                         <tr>
                             <th class="py-2 pr-4 font-semibold">Produkt</th>
-                            <th class="px-3 py-2 font-semibold">Gebinde</th>
+                            <th class="px-3 py-2 font-semibold max-sm:hidden">Gebinde</th>
                             <th class="px-3 py-2 text-right font-semibold">Menge</th>
                             <th class="px-3 py-2 text-right font-semibold">Anteil</th>
                         </tr>
@@ -45,10 +45,13 @@
                     <tbody class="divide-y divide-gray-100 dark:divide-white/5">
                         @foreach ($order['lines'] as $line)
                             <tr>
-                                <td class="py-2 pr-4 font-medium">{{ $line['product'] }}</td>
-                                <td class="px-3 py-2 text-gray-500">{{ $line['package'] }}</td>
-                                <td class="px-3 py-2 text-right tabular-nums">{{ CartItem::formatAmount($line['quantity'], $line['unit']) }}</td>
-                                <td class="px-3 py-2 text-right tabular-nums">{{ Money::format($line['share_cents']) }}</td>
+                                <td class="py-2 pr-4 font-medium">
+                                    {{ $line['product'] }}
+                                    <span class="text-xs font-normal text-gray-500 max-sm:block sm:hidden">{{ $line['package'] }}</span>
+                                </td>
+                                <td class="px-3 py-2 text-gray-500 max-sm:hidden">{{ $line['package'] }}</td>
+                                <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ CartItem::formatAmount($line['quantity'], $line['unit']) }}</td>
+                                <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ Money::format($line['share_cents']) }}</td>
                             </tr>
                         @endforeach
                     </tbody>

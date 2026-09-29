@@ -129,6 +129,7 @@ class SupplierResource extends Resource
                     ->label('Gehört zu')
                     ->placeholder('—')
                     ->color('gray')
+                    ->visibleFrom('sm')
                     ->toggleable(),
                 TextColumn::make('products_count')
                     ->label('Produkte')
@@ -149,6 +150,7 @@ class SupplierResource extends Resource
                     ->label('Aktualisiert')
                     ->since()
                     ->sortable()
+                    ->visibleFrom('sm')
                     ->toggleable(),
             ])
             ->defaultSort('name')

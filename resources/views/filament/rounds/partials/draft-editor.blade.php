@@ -91,8 +91,9 @@
                                         @if ($roundingOptions !== [])
                                             <label class="flex items-center gap-1 text-xs text-gray-500">
                                                 Runden auf
+                                                {{-- 16px on phones: Safari would zoom into a smaller select. --}}
                                                 <select
-                                                    class="rounded-md border-gray-300 py-0 pe-7 ps-2 text-xs dark:border-white/10 dark:bg-white/5"
+                                                    class="rounded-md border-gray-300 py-1 pe-7 ps-2 text-base sm:py-0 sm:text-xs dark:border-white/10 dark:bg-white/5"
                                                     wire:change="updateRounding({{ $item->id }}, $event.target.value)"
                                                 >
                                                     <option value="" @selected($item->rounding_step === null)>{{ CartItem::formatAmount((float) $item->portion_size, $unit) }} (Portion)</option>
@@ -125,7 +126,7 @@
                                         $wishText = $wish ? 'will '.$wish->summary() : null;
                                     @endphp
                                     {{-- Allocations are saved anew on every change, so the key replaces inputs that still show typed values. --}}
-                                    <div class="flex items-center gap-2 text-sm" wire:key="allocation-{{ $allocation->id }}">
+                                    <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm" wire:key="allocation-{{ $allocation->id }}">
                                         <span class="w-20 shrink-0 truncate" title="{{ $allocation->user?->fullName() }}">{{ $names->get((int) $allocation->user_id) }}</span>
                                         <x-filament::input.wrapper :suffix="$unit" class="w-28 shrink-0">
                                             <x-filament::input
@@ -136,7 +137,7 @@
                                                 :aria-label="'Menge für '.$names->get((int) $allocation->user_id)"
                                             />
                                         </x-filament::input.wrapper>
-                                        <span class="min-w-0 text-xs text-gray-500">
+                                        <span class="min-w-0 text-xs text-gray-500 max-sm:basis-full max-sm:ps-22">
                                             {{ Money::format((int) $allocation->share_cents) }}
                                             @if ($allocation->is_manual)
                                                 · von Hand

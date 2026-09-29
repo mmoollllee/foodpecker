@@ -90,6 +90,16 @@ class Supplier extends Model
     }
 
     /**
+     * The phone number as a link that starts a call, like the members' numbers.
+     */
+    public function telephoneUri(): ?string
+    {
+        $number = preg_replace('/(?!^\+)[^\d]/', '', trim((string) $this->contact_phone));
+
+        return filled($number) ? 'tel:'.$number : null;
+    }
+
+    /**
      * Whether another group has products for this supplier — then it
      * must stay public.
      */

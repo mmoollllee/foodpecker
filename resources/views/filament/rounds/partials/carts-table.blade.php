@@ -27,16 +27,18 @@
     $chip = fn (CartItem $item): string => $item->quantity_mode === QuantityMode::Exact
         ? 'bg-sky-500/10 text-sky-700 dark:text-sky-300'
         : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300';
-    $stickyCell = 'sticky left-0 z-10 bg-white dark:bg-gray-900';
+    // Phones show cards where nothing sticks.
+    $stickyCell = 'sticky left-0 z-10 max-sm:static sm:bg-white sm:dark:bg-gray-900';
     $estimate = $this->cartEstimate();
 @endphp
 
 @if ($itemsByProduct->isEmpty())
     <p class="mt-4 text-sm text-gray-500">Noch nichts in den Warenkörben.</p>
 @elseif ($columns->isNotEmpty())
-    <div class="mt-4 overflow-x-auto">
-        <table class="w-full text-sm">
-            <thead class="border-b border-gray-200 dark:border-white/10">
+    {{-- On phones the table turns into one card per product: the product and the group's amount, your wish, then everybody else's. --}}
+    <div class="mt-4 sm:overflow-x-auto">
+        <table class="w-full text-sm max-sm:block">
+            <thead class="border-b border-gray-200 max-sm:hidden dark:border-white/10">
                 <tr class="text-left">
                     <th class="{{ $stickyCell }} min-w-48 py-2 pe-4 font-semibold">Produkt</th>
                     <th class="px-3 py-2 text-end font-semibold">Summe</th>
@@ -51,7 +53,7 @@
                     @endforeach
                 </tr>
             </thead>
-            <tbody class="divide-y divide-gray-100 dark:divide-white/5">
+            <tbody class="divide-y divide-gray-100 max-sm:block dark:divide-white/5">
                 @foreach ($itemsByProduct as $productId => $items)
                     @php
                         $product = $items->first()->product;
@@ -59,8 +61,8 @@
                         $min = $items->sum(fn (CartItem $item): float => $item->effectiveMin());
                         $max = $items->sum(fn (CartItem $item): float => $item->effectiveMax());
                     @endphp
-                    <tr class="align-top">
-                        <td class="{{ $stickyCell }} py-2 pe-4">
+                    <tr class="align-top max-sm:flex max-sm:flex-wrap max-sm:gap-x-3 max-sm:gap-y-2 max-sm:py-3">
+                        <td class="{{ $stickyCell }} pe-4 max-sm:min-w-0 max-sm:flex-1 max-sm:pe-0 sm:py-2">
                             <div class="font-medium">
                                 {{ $product?->name }}
                                 @if ($product?->trashed())
@@ -77,7 +79,7 @@
                                 </div>
                             @endif
                         </td>
-                        <td class="whitespace-nowrap px-3 py-2 text-end tabular-nums">
+                        <td class="whitespace-nowrap text-end tabular-nums sm:px-3 sm:py-2">
                             {{ CartItem::formatRange($min, $max, $unit) }}
                             @if ($productEstimate)
                                 <div class="text-xs text-gray-500">≈ {{ Money::format($productEstimate->distribution->totalPriceCents()) }}</div>
@@ -86,47 +88,65 @@
                         @foreach ($columns as $participant)
                             @php
                                 $userId = (int) $participant->user_id;
+                                $isMe = $userId === $currentUserId;
                                 $item = $items->first(fn (CartItem $item): bool => (int) $item->user_id === $userId);
                                 $tooltip = $item?->notes ? '„'.$item->notes.'“' : null;
                             @endphp
-                            <td @class(['whitespace-nowrap px-3 py-2 text-center', 'bg-primary-500/5' => $userId === $currentUserId])>
-                                @if ($canEdit[$userId] ?? false)
-                                    <button
-                                        type="button"
-                                        wire:click="mountAction('editCartItem', @js(['product' => (int) $productId, 'user' => $userId]))"
-                                        @if ($tooltip) x-tooltip="{ content: @js($tooltip), theme: $store.theme }" @endif
-                                        @class([
-                                            'rounded px-2 py-0.5 text-xs transition hover:ring-2 hover:ring-primary-500/50',
-                                            $item ? $chip($item) : 'text-gray-400 hover:text-primary-600',
-                                        ])
-                                        aria-label="{{ $item ? 'Menge von '.$participant->user?->first_name.' ändern' : $product?->name.' für '.$participant->user?->first_name.' hinzufügen' }}"
-                                    >{{ $item ? $item->summary() : '+' }}</button>
-                                @elseif ($item)
-                                    <span
-                                        @if ($tooltip) x-tooltip="{ content: @js($tooltip), theme: $store.theme }" @endif
-                                        class="inline-block rounded px-2 py-0.5 text-xs {{ $chip($item) }}"
-                                    >{{ $item->summary() }}</span>
-                                @else
-                                    <span class="text-gray-300 dark:text-gray-600">—</span>
-                                @endif
+                            <td @class([
+                                'whitespace-nowrap text-center sm:px-3 sm:py-2',
+                                'bg-primary-500/5 max-sm:flex max-sm:basis-full max-sm:items-center max-sm:justify-between max-sm:gap-3 max-sm:rounded-lg max-sm:px-3 max-sm:py-1.5' => $isMe,
+                                // The lead adds for others with „Produkt hinzufügen“ below.
+                                'max-sm:hidden' => ! $isMe && ! $item,
+                            ])>
+                                <span class="max-sm:inline-flex max-sm:items-center max-sm:gap-1.5">
+                                    <span class="text-xs font-medium sm:hidden">{{ $isMe ? 'Du' : $participant->user?->first_name }}</span>
+                                    @if ($canEdit[$userId] ?? false)
+                                        <button
+                                            type="button"
+                                            wire:click="mountAction('editCartItem', @js(['product' => (int) $productId, 'user' => $userId]))"
+                                            @if ($tooltip) x-tooltip="{ content: @js($tooltip), theme: $store.theme }" @endif
+                                            @class([
+                                                'rounded px-2 py-0.5 text-xs transition hover:ring-2 hover:ring-primary-500/50 max-sm:py-1',
+                                                $item ? $chip($item) : 'text-gray-400 hover:text-primary-600 max-sm:bg-gray-100 max-sm:dark:bg-white/5',
+                                            ])
+                                            aria-label="{{ $item ? 'Menge von '.$participant->user?->first_name.' ändern' : $product?->name.' für '.$participant->user?->first_name.' hinzufügen' }}"
+                                        >{{ $item ? $item->summary() : '+' }}</button>
+                                    @elseif ($item)
+                                        <span
+                                            @if ($tooltip) x-tooltip="{ content: @js($tooltip), theme: $store.theme }" @endif
+                                            class="inline-block rounded px-2 py-0.5 text-xs {{ $chip($item) }}"
+                                        >{{ $item->summary() }}</span>
+                                    @else
+                                        <span class="text-gray-300 dark:text-gray-600">—</span>
+                                    @endif
+                                </span>
                                 @if ($item && ($share = $productEstimate?->shareCentsFor($userId)))
-                                    <div class="mt-0.5 text-xs tabular-nums text-gray-500">≈ {{ Money::format($share) }}</div>
+                                    <div @class(['mt-0.5 text-xs tabular-nums text-gray-500 max-sm:mt-0', 'max-sm:hidden' => ! $isMe])>≈ {{ Money::format($share) }}</div>
                                 @endif
                             </td>
                         @endforeach
                     </tr>
                 @endforeach
             </tbody>
-            <tfoot class="border-t border-gray-200 dark:border-white/10">
-                <tr class="text-sm font-semibold">
-                    <th class="{{ $stickyCell }} py-2 pe-4 text-left">
+            <tfoot class="border-t border-gray-200 max-sm:block dark:border-white/10">
+                <tr class="text-sm font-semibold max-sm:flex max-sm:flex-wrap max-sm:justify-between max-sm:gap-x-3 max-sm:gap-y-2 max-sm:pt-3">
+                    <th class="{{ $stickyCell }} text-left sm:py-2 sm:pe-4">
                         Voraussichtlich
                         <span class="block text-xs font-normal text-gray-500">inkl. Beiträge, ohne Versand</span>
                     </th>
-                    <td class="whitespace-nowrap px-3 py-2 text-end tabular-nums">{{ Money::format($estimate->withFees($estimate->goodsCents())) }}</td>
+                    <td class="whitespace-nowrap text-end tabular-nums sm:px-3 sm:py-2">{{ Money::format($estimate->withFees($estimate->goodsCents())) }}</td>
                     @foreach ($columns as $participant)
-                        <td @class(['whitespace-nowrap px-3 py-2 text-center tabular-nums', 'bg-primary-500/5' => (int) $participant->user_id === $currentUserId])>
-                            {{ ($total = $estimate->totalCentsFor((int) $participant->user_id)) > 0 ? Money::format($total) : '—' }}
+                        @php
+                            $isMe = (int) $participant->user_id === $currentUserId;
+                            $total = $estimate->totalCentsFor((int) $participant->user_id);
+                        @endphp
+                        <td @class([
+                            'whitespace-nowrap px-3 text-center tabular-nums sm:py-2',
+                            'bg-primary-500/5 max-sm:flex max-sm:basis-full max-sm:justify-between max-sm:rounded-lg max-sm:py-1.5' => $isMe,
+                            'max-sm:hidden' => ! $isMe || $total <= 0,
+                        ])>
+                            <span class="sm:hidden">Du zahlst etwa</span>
+                            {{ $total > 0 ? Money::format($total) : '—' }}
                         </td>
                     @endforeach
                 </tr>

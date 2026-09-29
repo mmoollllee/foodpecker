@@ -21,6 +21,8 @@
         ->sortBy(fn ($participant) => [(int) $participant->user_id !== $currentUserId, $participant->user?->first_name])
         ->values();
 
+    $firstNames = $columns->mapWithKeys(fn ($participant): array => [(int) $participant->user_id => $participant->user?->first_name ?? '—']);
+
     $percent = fn ($value): string => number_format((float) $value, 1, ',', '.').' %';
     $costRows = [
         'Waren' => [$totals->goodsCents, fn ($share) => $share->goodsCents],
@@ -29,7 +31,8 @@
         'Vereinsbeitrag ('.$percent($round->platform_fee_percent).')' => [$totals->platformFeeCents, fn ($share) => $share->platformFeeCents],
     ];
 
-    $stickyCell = 'sticky left-0 z-10 bg-white dark:bg-gray-900';
+    // Phones show cards where nothing sticks.
+    $stickyCell = 'sticky left-0 z-10 max-sm:static sm:bg-white sm:dark:bg-gray-900';
 @endphp
 
 <x-filament::section
@@ -74,9 +77,10 @@
             <x-foodpecker.action :action="($this->withdrawProposalAction)(['proposal' => $proposal->id])" />
         </div>
 
-        <div class="overflow-x-auto">
-            <table class="w-full text-sm">
-                <thead class="border-b border-gray-200 dark:border-white/10">
+        {{-- On phones the table turns into one card per position: what it is and costs, your share with the thumbs, then everybody else's. --}}
+        <div class="sm:overflow-x-auto">
+            <table class="w-full text-sm max-sm:block">
+                <thead class="border-b border-gray-200 max-sm:hidden dark:border-white/10">
                     <tr class="text-left">
                         <th class="{{ $stickyCell }} min-w-48 py-2 pe-4 font-semibold">Position</th>
                         <th class="px-3 py-2 text-end font-semibold">Gesamt</th>
@@ -92,7 +96,7 @@
                     </tr>
                 </thead>
 
-                <tbody class="divide-y divide-gray-100 dark:divide-white/5">
+                <tbody class="divide-y divide-gray-100 max-sm:block dark:divide-white/5">
                     @foreach ($proposal->items as $item)
                         @php
                             $itemConsensus = $consensus->forItem($item->id);
@@ -100,8 +104,8 @@
                             $leftover = $item->overhang();
                             $decides = $item->stakeholderIds();
                         @endphp
-                        <tr class="align-top">
-                            <td class="{{ $stickyCell }} py-2 pe-4">
+                        <tr class="align-top max-sm:flex max-sm:flex-wrap max-sm:gap-x-3 max-sm:gap-y-2 max-sm:py-3">
+                            <td class="{{ $stickyCell }} pe-4 max-sm:min-w-0 max-sm:flex-1 max-sm:pe-0 sm:py-2">
                                 <div class="font-medium">{{ $item->product?->name }}</div>
                                 <div class="text-xs text-gray-500">{{ $item->describePackages() }}</div>
                                 @if ($item->notes)
@@ -109,8 +113,16 @@
                                 @elseif ($leftover > 0.001)
                                     <div class="mt-1 text-xs text-amber-700 dark:text-amber-300">⚠️ {{ CartItem::formatAmount($leftover, $unit) }} {{ abs($leftover - 1) < 0.0005 ? 'bleibt' : 'bleiben' }} übrig</div>
                                 @endif
+                                {{-- Phones have no hover for the tooltips, so the reasons are spelled out. --}}
+                                @if ($isVotedOn && ($itemConsensus?->rejectedBy ?? []) !== [])
+                                    <ul class="mt-1 space-y-0.5 text-xs text-rose-700 sm:hidden dark:text-rose-300">
+                                        @foreach ($itemConsensus->rejectedBy as $userId => $reason)
+                                            <li>👎 {{ (int) $userId === $currentUserId ? 'Du' : $firstNames->get((int) $userId, '—') }}: „{{ $reason ?? '—' }}“</li>
+                                        @endforeach
+                                    </ul>
+                                @endif
                             </td>
-                            <td class="whitespace-nowrap px-3 py-2 text-end tabular-nums">
+                            <td class="whitespace-nowrap text-end tabular-nums sm:px-3 sm:py-2">
                                 <div>{{ CartItem::formatAmount($item->totalQuantity(), $unit) }}</div>
                                 <div class="text-xs text-gray-500">{{ Money::format((int) $item->total_price_cents) }}</div>
                             </td>
@@ -136,28 +148,36 @@
                                     };
                                     $opinion = $allocation ? null : $vote;
                                 @endphp
-                                <td @class(['whitespace-nowrap px-3 py-2 text-center', 'bg-primary-500/5' => $isMe])>
-                                    @if ($allocation)
-                                        <div class="tabular-nums">
-                                            @unless ($isMe && $canVoteHere)
-                                                <span @if ($tooltip) x-tooltip="{ content: @js($tooltip), theme: $store.theme }" @endif>{{ $symbol }}</span>
-                                            @endunless
-                                            {{ CartItem::formatAmount((float) $allocation->quantity, $unit) }}
-                                        </div>
-                                        <div class="text-xs tabular-nums text-gray-500">{{ Money::format((int) $allocation->share_cents) }}</div>
-                                    @else
-                                        <span class="text-gray-300 dark:text-gray-600">—</span>
-                                        @if ($opinion && ! ($isMe && $canVoteHere))
-                                            <span
-                                                class="text-xs opacity-60"
-                                                x-tooltip="{ content: @js('Meinung von '.$name.' — zählt nicht, weil '.$name.' das nicht bestellt hat'.($opinion->reason ? ': „'.$opinion->reason.'“' : '')), theme: $store.theme }"
-                                            >{{ $opinion->value === VoteValue::Up ? '👍' : '👎' }}</span>
+                                <td @class([
+                                    'whitespace-nowrap text-center sm:px-3 sm:py-2',
+                                    'bg-primary-500/5 max-sm:flex max-sm:basis-full max-sm:items-center max-sm:justify-between max-sm:gap-3 max-sm:rounded-lg max-sm:px-3 max-sm:py-1.5' => $isMe,
+                                    'max-sm:text-xs max-sm:text-gray-600 max-sm:dark:text-gray-300' => ! $isMe,
+                                    'max-sm:hidden' => ! $isMe && ! $allocation && ! $opinion,
+                                ])>
+                                    <div class="max-sm:flex max-sm:items-baseline max-sm:gap-1.5">
+                                        <span class="font-medium sm:hidden">{{ $isMe ? 'Du' : $name }}</span>
+                                        @if ($allocation)
+                                            <span class="tabular-nums sm:block">
+                                                @unless ($isMe && $canVoteHere)
+                                                    <span @if ($tooltip) x-tooltip="{ content: @js($tooltip), theme: $store.theme }" @endif>{{ $symbol }}</span>
+                                                @endunless
+                                                {{ CartItem::formatAmount((float) $allocation->quantity, $unit) }}
+                                            </span>
+                                            <span @class(['text-xs tabular-nums text-gray-500 sm:block', 'max-sm:hidden' => ! $isMe])>{{ Money::format((int) $allocation->share_cents) }}</span>
+                                        @else
+                                            <span class="text-gray-300 dark:text-gray-600">—</span>
+                                            @if ($opinion && ! ($isMe && $canVoteHere))
+                                                <span
+                                                    class="text-xs opacity-60"
+                                                    x-tooltip="{ content: @js('Meinung von '.$name.' — zählt nicht, weil '.$name.' das nicht bestellt hat'.($opinion->reason ? ': „'.$opinion->reason.'“' : '')), theme: $store.theme }"
+                                                >{{ $opinion->value === VoteValue::Up ? '👍' : '👎' }}</span>
+                                            @endif
                                         @endif
-                                    @endif
+                                    </div>
 
                                     @if ($isMe && $canVoteHere)
                                         <div @class([
-                                            'mt-1 flex justify-center gap-1',
+                                            'mt-1 flex justify-center gap-1 max-sm:mt-0',
                                             'opacity-40 transition hover:opacity-100 focus-within:opacity-100' => ! $decides->contains($userId),
                                         ])>
                                             <x-foodpecker.action :action="($this->voteUpAction)(['item' => $item->id])" />
@@ -170,25 +190,34 @@
                     @endforeach
                 </tbody>
 
-                <tfoot class="border-t border-gray-200 text-xs text-gray-600 dark:border-white/10 dark:text-gray-400">
+                {{-- On phones: the costs of the whole order, then what you pay. --}}
+                <tfoot class="border-t border-gray-200 text-xs text-gray-600 max-sm:block max-sm:pt-2 dark:border-white/10 dark:text-gray-400">
                     @foreach ($costRows as $label => [$total, $shareOf])
-                        <tr>
-                            <th class="{{ $stickyCell }} py-1 pe-4 text-left font-normal">{{ $label }}</th>
-                            <td class="whitespace-nowrap px-3 py-1 text-end tabular-nums">{{ Money::format($total) }}</td>
+                        <tr class="max-sm:flex max-sm:justify-between max-sm:gap-3 max-sm:py-0.5">
+                            <th class="{{ $stickyCell }} py-1 pe-4 text-left font-normal max-sm:p-0">{{ $label }}</th>
+                            <td class="whitespace-nowrap px-3 py-1 text-end tabular-nums max-sm:p-0">{{ Money::format($total) }}</td>
                             @foreach ($columns as $participant)
                                 @php $share = $shares->get((int) $participant->user_id); @endphp
-                                <td @class(['whitespace-nowrap px-3 py-1 text-center tabular-nums', 'bg-primary-500/5' => (int) $participant->user_id === $currentUserId])>
+                                <td @class(['whitespace-nowrap px-3 py-1 text-center tabular-nums max-sm:hidden', 'bg-primary-500/5' => (int) $participant->user_id === $currentUserId])>
                                     {{ $share ? Money::format($shareOf($share)) : '—' }}
                                 </td>
                             @endforeach
                         </tr>
                     @endforeach
-                    <tr class="border-t border-gray-200 text-sm font-semibold text-gray-950 dark:border-white/10 dark:text-white">
-                        <th class="{{ $stickyCell }} py-2 pe-4 text-left">Summe</th>
-                        <td class="whitespace-nowrap px-3 py-2 text-end tabular-nums">{{ Money::format($totals->grandTotalCents) }}</td>
+                    <tr class="border-t border-gray-200 text-sm font-semibold text-gray-950 max-sm:mt-1 max-sm:flex max-sm:flex-wrap max-sm:justify-between max-sm:gap-x-3 max-sm:gap-y-2 max-sm:pt-2 dark:border-white/10 dark:text-white">
+                        <th class="{{ $stickyCell }} text-left sm:py-2 sm:pe-4">Summe</th>
+                        <td class="whitespace-nowrap text-end tabular-nums sm:px-3 sm:py-2">{{ Money::format($totals->grandTotalCents) }}</td>
                         @foreach ($columns as $participant)
-                            @php $share = $shares->get((int) $participant->user_id); @endphp
-                            <td @class(['whitespace-nowrap px-3 py-2 text-center tabular-nums', 'bg-primary-500/5' => (int) $participant->user_id === $currentUserId])>
+                            @php
+                                $share = $shares->get((int) $participant->user_id);
+                                $isMe = (int) $participant->user_id === $currentUserId;
+                            @endphp
+                            <td @class([
+                                'whitespace-nowrap px-3 text-center tabular-nums sm:py-2',
+                                'bg-primary-500/5 max-sm:flex max-sm:basis-full max-sm:justify-between max-sm:rounded-lg max-sm:py-1.5' => $isMe,
+                                'max-sm:hidden' => ! $isMe || ! $share,
+                            ])>
+                                <span class="sm:hidden">Du zahlst</span>
                                 {{ $share ? Money::format($share->subtotalCents()) : '—' }}
                             </td>
                         @endforeach

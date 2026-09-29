@@ -31,7 +31,7 @@
                     <div class="flex flex-wrap items-center gap-2 text-sm">
                         <span class="text-gray-500">Abholung:</span>
                         @if ($round->pickup_location)
-                            <span class="font-medium">{{ $round->pickup_location }}</span>
+                            <x-foodpecker.map-link :address="$round->pickup_location" class="font-medium" />
                         @endif
                         @foreach ($round->pickupDates as $pickupDate)
                             <span class="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">📅 {{ $pickupDate->shortLabel() }}</span>

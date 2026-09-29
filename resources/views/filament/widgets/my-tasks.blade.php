@@ -31,9 +31,11 @@
                                 <div class="flex-1 min-w-0">
                                     <div class="font-medium text-sm">{{ $task['title'] }}</div>
                                     <div class="text-xs text-gray-600 dark:text-gray-400 mt-0.5">{{ $task['description'] }}</div>
+                                    {{-- On phones the title keeps the width, the way there moves below. --}}
+                                    <div class="mt-1.5 text-xs font-medium text-gray-500 sm:hidden">{{ $task['cta'] }} →</div>
                                 </div>
                             </div>
-                            <div class="text-xs font-medium text-gray-500 whitespace-nowrap">
+                            <div class="text-xs font-medium text-gray-500 whitespace-nowrap max-sm:hidden">
                                 {{ $task['cta'] }} →
                             </div>
                         </div>

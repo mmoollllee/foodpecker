@@ -8,7 +8,11 @@
 
     <x-slot name="facts">
         <x-foodpecker.fact label="Abholort" class="sm:col-span-2 lg:col-span-4">
-            <span class="whitespace-pre-line">{{ $round->pickup_location ?? '—' }}</span>
+            @if ($round->pickup_location)
+                <x-foodpecker.map-link :address="$round->pickup_location" />
+            @else
+                —
+            @endif
         </x-foodpecker.fact>
     </x-slot>
 

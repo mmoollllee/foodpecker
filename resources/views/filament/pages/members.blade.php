@@ -29,9 +29,10 @@
             Kontaktdaten sehen nur Mitglieder der Gruppe. Owner und Moderatoren laden ein und vergeben Rollen, nur der Owner kann Mitglieder entfernen und die Owner-Rolle übergeben.
         </x-slot>
 
-        <div class="overflow-x-auto">
-            <table class="min-w-full text-sm">
-                <thead class="border-b border-gray-200 dark:border-white/10">
+        {{-- On phones every member becomes a card: name and role, contact, where they live and how many they shop for. --}}
+        <div class="sm:overflow-x-auto">
+            <table class="min-w-full text-sm max-sm:block">
+                <thead class="border-b border-gray-200 max-sm:hidden dark:border-white/10">
                     <tr class="text-left">
                         <th class="py-2 pr-4 font-semibold">Name</th>
                         <th class="px-3 py-2 font-semibold">Kontakt</th>
@@ -42,11 +43,11 @@
                         <th class="px-3 py-2"></th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-gray-100 dark:divide-white/5">
+                <tbody class="divide-y divide-gray-100 max-sm:block dark:divide-white/5">
                     @foreach ($members as $member)
                         @php $role = $group->owner_id === $member->id ? GroupRole::Owner : $member->membership?->role; @endphp
-                        <tr>
-                            <td class="py-2 pr-4">
+                        <tr class="max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3 max-sm:gap-y-1 max-sm:py-3">
+                            <td class="max-sm:min-w-0 max-sm:flex-1 sm:py-2 sm:pr-4">
                                 <div class="flex items-center gap-3">
                                     <img src="{{ filament()->getUserAvatarUrl($member) }}" alt="" width="32" height="32" loading="lazy" class="size-8 shrink-0 rounded-full object-cover">
                                     <div>
@@ -57,25 +58,27 @@
                                     </div>
                                 </div>
                             </td>
-                            <td class="px-3 py-2 text-gray-600 dark:text-gray-300">
-                                <a href="mailto:{{ $member->email }}" class="block hover:underline">{{ $member->email }}</a>
+                            <td class="text-gray-600 max-sm:order-last max-sm:basis-full max-sm:ps-11 sm:px-3 sm:py-2 dark:text-gray-300">
+                                <a href="mailto:{{ $member->email }}" class="block hover:underline max-sm:break-all max-sm:py-0.5">{{ $member->email }}</a>
                                 @if ($member->telephoneUri())
-                                    <a href="{{ $member->telephoneUri() }}" class="block whitespace-nowrap text-gray-500 hover:underline dark:text-gray-400">{{ $member->phone }}</a>
+                                    <a href="{{ $member->telephoneUri() }}" class="block whitespace-nowrap text-gray-500 hover:underline max-sm:py-0.5 dark:text-gray-400">{{ $member->phone }}</a>
                                 @endif
                             </td>
-                            <td class="px-3 py-2 text-gray-600 dark:text-gray-300">{{ $member->location() ?? '—' }}</td>
-                            <td class="whitespace-nowrap px-3 py-2 text-gray-600 dark:text-gray-300">
+                            <td class="text-gray-600 max-sm:order-last max-sm:basis-full max-sm:ps-11 sm:px-3 sm:py-2 dark:text-gray-300">
+                                {{ $member->location() ?? '—' }}<span class="sm:hidden">{{ $member->household_size ? ' · Haushalt mit '.$member->household_size.' '.($member->household_size === 1 ? 'Person' : 'Personen') : '' }}</span>
+                            </td>
+                            <td class="whitespace-nowrap px-3 py-2 text-gray-600 max-sm:hidden dark:text-gray-300">
                                 {{ $member->household_size ? $member->household_size.' '.($member->household_size === 1 ? 'Person' : 'Personen') : '—' }}
                             </td>
-                            <td class="px-3 py-2">
+                            <td class="sm:px-3 sm:py-2">
                                 @if ($role instanceof GroupRole)
                                     <x-foodpecker.action :action="($this->toggleRoleAction)(['member' => $member->id, 'role' => $role->value])">
                                         <x-filament::badge :color="$role->getColor()" size="sm">{{ $role->getLabel() }}</x-filament::badge>
                                     </x-foodpecker.action>
                                 @endif
                             </td>
-                            <td class="px-3 py-2 text-gray-500">{{ $member->membership?->joined_at?->format('d.m.Y') ?? '—' }}</td>
-                            <td class="px-3 py-2 text-right">
+                            <td class="px-3 py-2 text-gray-500 max-sm:hidden">{{ $member->membership?->joined_at?->format('d.m.Y') ?? '—' }}</td>
+                            <td class="text-right sm:px-3 sm:py-2">
                                 <x-foodpecker.action :action="($this->removeMemberAction)(['member' => $member->id])" />
                             </td>
                         </tr>
@@ -94,9 +97,10 @@
             @if ($invitations->isEmpty())
                 <p class="text-sm text-gray-500">Aktuell keine offenen Einladungen.</p>
             @else
-                <div class="overflow-x-auto">
-                    <table class="min-w-full text-sm">
-                        <thead class="border-b border-gray-200 dark:border-white/10">
+                {{-- On phones every invitation becomes a card with its buttons below. --}}
+                <div class="sm:overflow-x-auto">
+                    <table class="min-w-full text-sm max-sm:block">
+                        <thead class="border-b border-gray-200 max-sm:hidden dark:border-white/10">
                             <tr class="text-left">
                                 <th class="py-2 pr-4 font-semibold">E-Mail</th>
                                 <th class="px-3 py-2 font-semibold">Rolle</th>
@@ -105,23 +109,25 @@
                                 <th class="px-3 py-2"></th>
                             </tr>
                         </thead>
-                        <tbody class="divide-y divide-gray-100 dark:divide-white/5">
+                        <tbody class="divide-y divide-gray-100 max-sm:block dark:divide-white/5">
                             @foreach ($invitations as $invitation)
-                                <tr>
-                                    <td class="py-2 pr-4">{{ $invitation->email }}</td>
-                                    <td class="px-3 py-2">
+                                <tr class="max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3 max-sm:gap-y-1 max-sm:py-3">
+                                    <td class="max-sm:min-w-0 max-sm:flex-1 max-sm:break-all sm:py-2 sm:pr-4">{{ $invitation->email }}</td>
+                                    <td class="sm:px-3 sm:py-2">
                                         <x-filament::badge color="info" size="sm">{{ $invitation->role->getLabel() }}</x-filament::badge>
                                     </td>
-                                    <td class="px-3 py-2 text-gray-600 dark:text-gray-300">{{ $invitation->invitedBy?->fullName() ?? '—' }}</td>
-                                    <td class="px-3 py-2">
+                                    <td class="text-gray-600 max-sm:basis-full max-sm:text-xs sm:px-3 sm:py-2 dark:text-gray-300">
+                                        <span class="sm:hidden">Eingeladen von</span> {{ $invitation->invitedBy?->fullName() ?? '—' }}
+                                    </td>
+                                    <td class="max-sm:basis-full max-sm:text-xs sm:px-3 sm:py-2">
                                         @if ($invitation->isExpired())
                                             <x-filament::badge color="danger" size="sm">abgelaufen</x-filament::badge>
                                         @else
-                                            <span class="text-gray-500">{{ $invitation->expires_at?->format('d.m.Y H:i') ?? '—' }}</span>
+                                            <span class="text-gray-500"><span class="sm:hidden">Gültig bis</span> {{ $invitation->expires_at?->format('d.m.Y H:i') ?? '—' }}</span>
                                         @endif
                                     </td>
-                                    <td class="px-3 py-2">
-                                        <div class="flex items-center justify-end gap-3">
+                                    <td class="max-sm:basis-full max-sm:pt-1 sm:px-3 sm:py-2">
+                                        <div class="flex flex-wrap items-center justify-end gap-3 max-sm:justify-start">
                                             @unless ($invitation->isExpired())
                                                 <x-foodpecker.copy-button :value="$invitation->acceptUrl()" label="Link kopieren" />
                                             @endunless

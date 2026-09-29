@@ -85,7 +85,7 @@ class DraftBuilder
 
     /**
      * Where the money goes — the amounts differ per person, the round shows
-     * each their own with a GiroCode.
+     * each their own.
      *
      * @return array<int, string>
      */
@@ -101,7 +101,7 @@ class DraftBuilder
             ...($lead->bic ? ['- BIC: '.$lead->bic] : []),
             '- Verwendungszweck: '.$round->title.' – euer Name',
             '',
-            'Euren Betrag und einen GiroCode für die Banking-App findet ihr in der Runde.',
+            'Euren Betrag findet ihr in der Runde, zum Kopieren in die Banking-App.',
             '',
         ];
     }

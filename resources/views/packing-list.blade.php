@@ -20,6 +20,7 @@
         h1 { margin: 0; font-size: 20px; }
         h2 { margin: 28px 0 8px; font-size: 16px; }
         .muted { color: #6b7280; font-size: 12px; }
+        .muted a { color: inherit; }
         .print { padding: 8px 14px; border: 1px solid #d1d5db; border-radius: 8px; background: #f9fafb; font: inherit; cursor: pointer; }
         .person { margin-bottom: 12px; padding: 12px 14px; border: 1px solid #d1d5db; border-radius: 8px; break-inside: avoid; }
         .person-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
@@ -67,8 +68,8 @@
                     @endif
                 </span>
             </div>
-            @if ($person['user']?->phone)
-                <div class="muted">{{ $person['user']->phone }}</div>
+            @if ($person['user']?->telephoneUri())
+                <div class="muted"><a href="{{ $person['user']->telephoneUri() }}">{{ $person['user']->phone }}</a></div>
             @endif
 
             <table>

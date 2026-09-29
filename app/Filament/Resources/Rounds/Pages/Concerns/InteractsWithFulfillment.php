@@ -9,7 +9,6 @@ use App\Filament\Forms\UserFields;
 use App\Models\Payment;
 use App\Models\Pickup;
 use App\Models\PickupDate;
-use App\Services\Money\GiroCode;
 use App\Services\Money\Money;
 use App\Services\Rounds\RoundUpDonation;
 use Filament\Actions\Action;
@@ -179,7 +178,7 @@ trait InteractsWithFulfillment
             ->visible(fn (): bool => $this->getRound()->isLead($this->currentUser())
                 && in_array($this->getRound()->phase, static::$paymentPhases, true))
             ->modalHeading('Deine Bankverbindung')
-            ->modalDescription('Wer dir seinen Anteil überweist, sieht sie in der Zahlungsphase — mit Verwendungszweck und GiroCode. Ändern kannst du sie auch im Profil.')
+            ->modalDescription('Wer dir seinen Anteil überweist, sieht sie in der Zahlungsphase — mit Betrag und Verwendungszweck zum Kopieren. Ändern kannst du sie auch im Profil.')
             ->modalWidth('lg')
             ->modalSubmitActionLabel('Speichern')
             ->fillForm(fn (): array => $this->currentUser()->only(['iban', 'bank_account_holder', 'bic']))
@@ -194,28 +193,6 @@ trait InteractsWithFulfillment
                 Notification::make()->title('Bankverbindung gespeichert.')->success()->send();
                 $this->refreshRound();
             });
-    }
-
-    /**
-     * The GiroCode for a transfer to the lead, as an image — null while the
-     * lead has no bank details. Protected: the browser must not ask for the
-     * code of any payment it likes; the view may call it.
-     */
-    protected function giroCodeFor(Payment $payment): ?string
-    {
-        $lead = $this->getRound()->lead;
-
-        if ($lead === null || ! $lead->hasBankDetails()) {
-            return null;
-        }
-
-        return app(GiroCode::class)->dataUri(
-            $lead->bankAccountHolderName(),
-            (string) $lead->iban,
-            $payment->totalCents(),
-            $payment->transferReference(),
-            $lead->bic,
-        );
     }
 
     /**

@@ -31,7 +31,7 @@
                 ])>Rückmeldungen {{ $answered }}/{{ $suppliers->count() }}</span>
             </div>
 
-            <div class="mt-4 grid gap-4 xl:grid-cols-2">
+            <div class="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-2">
                 @foreach ($suppliers as $supplier)
                     @include('filament.rounds.partials.supplier-card', ['supplier' => $supplier, 'record' => $records->get($supplier->id)])
                 @endforeach

@@ -25,41 +25,38 @@
                     </div>
                 @endif
             </div>
-            <div class="flex flex-col items-end gap-2">
+            <div class="flex gap-2 max-sm:w-full max-sm:items-center max-sm:justify-between sm:flex-col sm:items-end">
                 <x-filament::badge :color="$myPayment->status->getColor()">{{ $myPayment->status->getLabel() }}</x-filament::badge>
                 <x-foodpecker.action :action="$this->roundUpAction" />
             </div>
 
             @if ($transfersToLead)
-                @if ($giroCode = $this->giroCodeFor($myPayment))
-                    <div class="flex w-full flex-wrap items-start gap-4 border-t border-gray-200 pt-3 dark:border-white/10">
-                        <img src="{{ $giroCode }}" alt="GiroCode für die Überweisung an {{ $lead->bankAccountHolderName() }}" class="h-36 w-36 shrink-0 rounded-md bg-white p-1">
-                        <div class="min-w-0 flex-1 text-sm">
-                            <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-                                <dt class="text-gray-500">Empfänger</dt>
-                                <dd>{{ $lead->bankAccountHolderName() }}</dd>
-                                <dt class="text-gray-500">IBAN</dt>
-                                <dd class="flex flex-wrap items-baseline gap-x-2">
-                                    <span class="font-mono tabular-nums">{{ $lead->formattedIban() }}</span>
-                                    <x-foodpecker.copy-button :value="$lead->iban" />
-                                </dd>
-                                @if ($lead->bic)
-                                    <dt class="text-gray-500">BIC</dt>
-                                    <dd class="font-mono">{{ $lead->bic }}</dd>
-                                @endif
-                                <dt class="text-gray-500">Betrag</dt>
-                                <dd class="flex flex-wrap items-baseline gap-x-2">
-                                    <span class="tabular-nums">{{ Money::format($myPayment->totalCents()) }}</span>
-                                    <x-foodpecker.copy-button :value="Money::toInputString($myPayment->totalCents())" />
-                                </dd>
-                                <dt class="text-gray-500">Verwendungszweck</dt>
-                                <dd class="flex flex-wrap items-baseline gap-x-2">
-                                    <span>{{ $myPayment->transferReference() }}</span>
-                                    <x-foodpecker.copy-button :value="$myPayment->transferReference()" />
-                                </dd>
-                            </dl>
-                            <p class="mt-2 text-xs text-gray-500">Den GiroCode mit der Banking-App scannen — Empfänger, Betrag und Verwendungszweck sind dann schon ausgefüllt.</p>
-                        </div>
+                @if ($lead?->hasBankDetails())
+                    <div class="w-full border-t border-gray-200 pt-3 text-sm dark:border-white/10">
+                        <dl class="grid gap-x-4 gap-y-1 max-sm:gap-y-0.5 sm:grid-cols-[auto_1fr]">
+                            <dt class="text-gray-500">Empfänger</dt>
+                            <dd>{{ $lead->bankAccountHolderName() }}</dd>
+                            <dt class="text-gray-500 max-sm:mt-2">IBAN</dt>
+                            <dd class="flex flex-wrap items-baseline gap-x-2">
+                                <span class="font-mono tabular-nums">{{ $lead->formattedIban() }}</span>
+                                <x-foodpecker.copy-button :value="$lead->iban" />
+                            </dd>
+                            @if ($lead->bic)
+                                <dt class="text-gray-500 max-sm:mt-2">BIC</dt>
+                                <dd class="font-mono">{{ $lead->bic }}</dd>
+                            @endif
+                            <dt class="text-gray-500 max-sm:mt-2">Betrag</dt>
+                            <dd class="flex flex-wrap items-baseline gap-x-2">
+                                <span class="tabular-nums">{{ Money::format($myPayment->totalCents()) }}</span>
+                                <x-foodpecker.copy-button :value="Money::toInputString($myPayment->totalCents())" />
+                            </dd>
+                            <dt class="text-gray-500 max-sm:mt-2">Verwendungszweck</dt>
+                            <dd class="flex flex-wrap items-baseline gap-x-2">
+                                <span>{{ $myPayment->transferReference() }}</span>
+                                <x-foodpecker.copy-button :value="$myPayment->transferReference()" />
+                            </dd>
+                        </dl>
+                        <p class="mt-2 text-xs text-gray-500">Kopier die Angaben in deine Banking-App.</p>
                     </div>
                 @else
                     <p class="w-full border-t border-gray-200 pt-3 text-sm text-amber-700 dark:border-white/10 dark:text-amber-300">
@@ -75,15 +72,16 @@
             @if ($lead->hasBankDetails())
                 <span>Überweisungen gehen an <strong>{{ $lead->bankAccountHolderName() }}</strong> · <span class="font-mono">{{ $lead->formattedIban() }}</span></span>
             @else
-                <span class="text-amber-700 dark:text-amber-300">Hinterlege deine Bankverbindung — dann sehen alle Empfänger, Verwendungszweck und einen GiroCode für ihre Überweisung.</span>
+                <span class="text-amber-700 dark:text-amber-300">Hinterlege deine Bankverbindung — dann sehen alle Empfänger, IBAN, Betrag und Verwendungszweck zum Kopieren.</span>
             @endif
             <x-foodpecker.action :action="$this->editBankDetailsAction" />
         </div>
     @endif
 
-    <div class="mt-4 overflow-x-auto">
-        <table class="min-w-full text-sm">
-            <thead class="border-b border-gray-200 dark:border-white/10">
+    {{-- On phones every payment becomes a card: who, how much, its status and the lead's buttons. --}}
+    <div class="mt-4 sm:overflow-x-auto">
+        <table class="min-w-full text-sm max-sm:block">
+            <thead class="border-b border-gray-200 max-sm:hidden dark:border-white/10">
                 <tr class="text-left">
                     <th class="py-2 pr-4 font-semibold">Teilnehmer</th>
                     <th class="px-3 py-2 text-right font-semibold">Betrag</th>
@@ -93,23 +91,28 @@
                     <th class="px-3 py-2"></th>
                 </tr>
             </thead>
-            <tbody class="divide-y divide-gray-100 dark:divide-white/5">
+            <tbody class="divide-y divide-gray-100 max-sm:block dark:divide-white/5">
                 @foreach ($payments as $payment)
-                    <tr>
-                        <td class="py-2 pr-4">{{ $payment->user?->fullName() }}</td>
-                        <td class="px-3 py-2 text-right tabular-nums">{{ Money::format($payment->amount_cents) }}</td>
-                        <td class="px-3 py-2 text-right tabular-nums text-amber-700 dark:text-amber-300">
+                    <tr class="max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3 max-sm:gap-y-1 max-sm:py-2.5">
+                        <td class="max-sm:min-w-0 max-sm:flex-1 sm:py-2 sm:pr-4">
+                            {{ $payment->user?->fullName() }}
+                            @if ($payment->round_up_donation_cents > 0)
+                                <span class="text-xs text-amber-700 max-sm:block sm:hidden dark:text-amber-300">inkl. {{ Money::format($payment->round_up_donation_cents) }} Spende</span>
+                            @endif
+                        </td>
+                        <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums max-sm:hidden">{{ Money::format($payment->amount_cents) }}</td>
+                        <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-amber-700 max-sm:hidden dark:text-amber-300">
                             {{ $payment->round_up_donation_cents > 0 ? '+ '.Money::format($payment->round_up_donation_cents) : '—' }}
                         </td>
-                        <td class="px-3 py-2 text-right font-semibold tabular-nums">{{ Money::format($payment->totalCents()) }}</td>
-                        <td class="px-3 py-2">
+                        <td class="whitespace-nowrap text-right font-semibold tabular-nums sm:px-3 sm:py-2">{{ Money::format($payment->totalCents()) }}</td>
+                        <td class="whitespace-nowrap max-sm:basis-full sm:px-3 sm:py-2">
                             <x-filament::badge :color="$payment->status->getColor()" size="sm">{{ $payment->status->getLabel() }}</x-filament::badge>
                             @if ($payment->paid_at)
                                 <span class="text-xs text-gray-500"> · {{ $payment->paid_at->format('d.m.') }}</span>
                             @endif
                         </td>
-                        <td class="px-3 py-2">
-                            <div class="flex items-center justify-end gap-3">
+                        <td class="max-sm:basis-full sm:px-3 sm:py-2">
+                            <div class="flex items-center justify-end gap-3 max-sm:justify-start">
                                 <x-foodpecker.action :action="($this->markPaymentAction)(['payment' => $payment->id])" />
                                 <x-foodpecker.action :action="($this->waivePaymentAction)(['payment' => $payment->id])" />
                             </div>

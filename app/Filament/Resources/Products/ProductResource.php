@@ -69,11 +69,13 @@ class ProductResource extends Resource
                 TextColumn::make('unit')
                     ->label('Einh.')
                     ->formatStateUsing(fn (Product $record): string => $record->unitLabel())
-                    ->color('gray'),
+                    ->color('gray')
+                    ->visibleFrom('sm'),
                 TextColumn::make('portion_size')
                     ->label('Verteilung')
                     ->state(fn (Product $record): string => $record->distributionLabel())
                     ->color('gray')
+                    ->visibleFrom('sm')
                     ->toggleable(),
                 TextColumn::make('visibility')
                     ->label('Sichtbarkeit')
@@ -89,6 +91,7 @@ class ProductResource extends Resource
                     ->label('Gehört zu')
                     ->placeholder('—')
                     ->color('gray')
+                    ->visibleFrom('sm')
                     ->toggleable(),
             ])
             ->defaultSort('name')

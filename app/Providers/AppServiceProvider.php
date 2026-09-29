@@ -4,6 +4,8 @@ namespace App\Providers;
 
 use App\Models\User;
 use CodeWithKyrian\FilamentDateRange\Forms\Components\DateRangePicker;
+use Filament\Actions\Action;
+use Filament\Tables\Table;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
@@ -32,6 +34,12 @@ class AppServiceProvider extends ServiceProvider
 
         // Dates can be typed as well as picked, like in the other apps.
         DateRangePicker::configureUsing(fn (DateRangePicker $picker) => $picker->editableInputs()->weekStartsOnMonday());
+
+        // On phones every row becomes a card instead of a table to scroll sideways.
+        Table::configureUsing(fn (Table $table) => $table->stackedOnMobile());
+
+        // Forms keep their buttons in view, however long they get on a phone. Plain confirmations stay as they are.
+        Action::configureUsing(fn (Action $action) => $action->stickyModalFooter(fn (Action $action): bool => ! $action->isConfirmationRequired()));
     }
 
     /**

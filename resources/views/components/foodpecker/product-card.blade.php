@@ -51,7 +51,7 @@
     {{-- Header mit Bild links --}}
     <div class="flex items-stretch gap-0">
         {{-- Produktbild oder Fallback --}}
-        <div class="shrink-0 w-28 sm:w-32 relative overflow-hidden"
+        <div class="shrink-0 w-24 sm:w-32 relative overflow-hidden"
              style="background: linear-gradient(135deg, {{ $bgFrom }} 0%, {{ $bgTo }} 100%);">
             @if ($imageUrl)
                 <img src="{{ $imageUrl }}" alt="{{ $product->name }}"
@@ -84,7 +84,7 @@
                 </div>
                 @if ($visibility instanceof Visibility)
                     <span @class([
-                        'shrink-0 inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium',
+                        'hidden shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium sm:inline-flex',
                         'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' => $visibility === Visibility::Public,
                         'bg-gray-100 text-gray-600 dark:bg-white/5 dark:text-gray-400' => $visibility === Visibility::Private,
                     ])>
@@ -117,6 +117,15 @@
                 <span class="inline-flex items-center rounded-full bg-indigo-500/10 px-2 py-0.5 font-medium text-indigo-700 dark:text-indigo-300">
                     {{ $product->distributionLabel() }}
                 </span>
+                @if ($visibility instanceof Visibility)
+                    <span @class([
+                        'hidden items-center rounded-full px-2 py-0.5 font-medium max-sm:inline-flex',
+                        'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' => $visibility === Visibility::Public,
+                        'bg-gray-100 text-gray-600 dark:bg-white/5 dark:text-gray-400' => $visibility === Visibility::Private,
+                    ])>
+                        {{ $visibility->getLabel() }}
+                    </span>
+                @endif
             </div>
         </div>
     </div>

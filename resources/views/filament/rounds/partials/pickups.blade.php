@@ -9,7 +9,7 @@
 @if ($pickups->isEmpty())
     <p class="mt-4 text-sm text-gray-500">Die Abholungen entstehen zusammen mit den Zahlungen, sobald die finale Bestellung gewählt ist.</p>
 @else
-    <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+    <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         @foreach ($pickups as $pickup)
             <div @class([
                 'rounded-lg border p-3',

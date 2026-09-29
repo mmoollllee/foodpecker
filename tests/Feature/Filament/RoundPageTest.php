@@ -24,7 +24,6 @@ use App\Services\Rounds\ParticipantExclusion;
 use App\Services\Rounds\SupplierOrders;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Support\Facades\Mail;
-use Livewire\Exceptions\MethodNotFoundException;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -585,7 +584,7 @@ it('lets the lead take the confirmed prices over into the catalog once the order
     expect($tier->fresh()->price_cents)->toBe(2600);
 });
 
-it('shows everybody who still has to pay where the money goes, with a GiroCode', function () {
+it('shows everybody who still has to pay where the money goes', function () {
     $this->lead->update(['iban' => 'DE89370400440532013000', 'bank_account_holder' => 'Lea Lead']);
     chooseAsFinalOrder($this->round, $this->proposal, RoundPhase::Payment);
     Payment::create(['round_id' => $this->round->id, 'user_id' => $this->anna->id, 'amount_cents' => 1545]);
@@ -595,8 +594,21 @@ it('shows everybody who still has to pay where the money goes, with a GiroCode',
     Livewire::test(ViewRound::class, ['record' => $this->round->id])
         ->assertSee('Lea Lead')
         ->assertSee('DE89 3704 0044 0532 0130 00')
-        ->assertSee($this->round->title.' – '.$this->anna->fullName())
-        ->assertSeeHtml('src="data:image/svg+xml;base64,');
+        ->assertSee($this->round->title.' – '.$this->anna->fullName());
+});
+
+it('opens the pickup location in the maps app of the phone', function () {
+    $this->round->update(['pickup_location' => "Hauptstraße 42\n10827 Berlin"]);
+    chooseAsFinalOrder($this->round, $this->proposal, RoundPhase::Pickup);
+
+    actingInGroup($this->anna, $this->group);
+
+    Livewire::test(ViewRound::class, ['record' => $this->round->id])
+        ->assertSeeHtml('href="https://www.google.com/maps/search/?api=1&amp;query=Hauptstra%C3%9Fe%2042%2C%2010827%20Berlin"');
+
+    Livewire::withHeaders(['User-Agent' => 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)'])
+        ->test(ViewRound::class, ['record' => $this->round->id])
+        ->assertSeeHtml('href="https://maps.apple.com/?q=Hauptstra%C3%9Fe%2042%2C%2010827%20Berlin"');
 });
 
 it('asks the lead for bank details while they are missing and keeps them in the profile', function () {
@@ -631,17 +643,6 @@ it('shows what a new version changes compared to the one it copies', function ()
     Livewire::test(ViewRound::class, ['record' => $this->round->id])
         ->assertSee('Änderungen gegenüber „Vorschlag A“')
         ->assertSee('du: 5 kg → 4 kg');
-});
-
-it('does not hand out the GiroCode of whatever payment the browser asks for', function () {
-    $this->lead->update(['iban' => 'DE89370400440532013000']);
-    chooseAsFinalOrder($this->round, $this->proposal, RoundPhase::Payment);
-    $payment = Payment::create(['round_id' => $this->round->id, 'user_id' => $this->anna->id, 'amount_cents' => 1545]);
-
-    actingInGroup($this->ben, $this->group);
-
-    expect(fn () => Livewire::test(ViewRound::class, ['record' => $this->round->id])->call('giroCodeFor', $payment->id))
-        ->toThrow(MethodNotFoundException::class);
 });
 
 it('does not undo a supplier\'s tick from an outdated page', function () {

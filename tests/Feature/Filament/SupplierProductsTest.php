@@ -43,6 +43,16 @@ it('shows the products on the supplier page', function () {
         ->assertSeeLivewire(ProductsRelationManager::class);
 });
 
+it('links the supplier\'s mail address and phone number, e.g. to call from a phone', function () {
+    $this->supplier->update(['contact_email' => 'bestellung@muehle.test', 'contact_phone' => '+49 30 123 45-67']);
+
+    actingInGroup($this->participant, $this->group);
+
+    Livewire::test(ViewSupplier::class, ['record' => $this->supplier->id])
+        ->assertSee('href="mailto:bestellung@muehle.test"', escape: false)
+        ->assertSee('href="tel:+49301234567"', escape: false);
+});
+
 it('lists the products of the supplier the group may see', function () {
     $sharedByOtherGroup = Product::factory()->create(['group_id' => $this->otherGroup->id, 'supplier_id' => $this->supplier->id, 'visibility' => Visibility::Public]);
     $privateOfOtherGroup = Product::factory()->create(['group_id' => $this->otherGroup->id, 'supplier_id' => $this->supplier->id, 'visibility' => Visibility::Private]);

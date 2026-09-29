@@ -3,3 +3,81 @@
 @source '../../../app/Filament/**/*';
 @source '../../../resources/views/filament/**/*';
 @source '../../../resources/views/components/**/*';
+
+/*
+ * Phones: section headers wrap their buttons and badges below the heading
+ * instead of squeezing it, and cards give their content a little more room.
+ */
+@media (width < 40rem) {
+    .fi-section > .fi-section-header {
+        flex-wrap: wrap;
+
+        & > .fi-section-header-after-ctn {
+            order: 1;
+            flex-basis: 100%;
+            margin-block: 0 !important;
+        }
+    }
+
+    .fi-section:not(.fi-section-not-contained):not(.fi-aside):not(.fi-compact) > .fi-section-header {
+        padding-inline: 1rem;
+    }
+
+    .fi-section:not(.fi-section-not-contained):not(.fi-divided):not(.fi-compact) > .fi-section-content-ctn > .fi-section-content,
+    .fi-section:not(.fi-section-not-contained).fi-divided:not(.fi-compact) > .fi-section-content-ctn > .fi-section-content > * {
+        padding: 1rem;
+    }
+
+    .fi-section:not(.fi-section-not-contained):not(.fi-compact) > .fi-section-content-ctn > .fi-section-footer {
+        padding-inline: 1rem;
+    }
+
+    .fi-header-subheading {
+        font-size: var(--text-base);
+        line-height: var(--text-base--line-height);
+    }
+
+    /* Tables stacked into cards: the first column names the row and needs no label. */
+    .fi-ta-table-stacked-on-mobile > tbody > tr > .fi-ta-cell:first-child > .fi-ta-cell-label {
+        display: none;
+    }
+}
+
+/*
+ * Without the sidebar, the topbar names the group instead of the logo, so it
+ * is clear which group a page belongs to.
+ */
+@media (width < 64rem) {
+    .fi-topbar-start {
+        display: flex;
+        min-width: 0;
+        margin-inline-end: 0.5rem;
+
+        & > .fi-topbar-collapse-sidebar-btn-ctn,
+        &:has(> [data-topbar-group]) > a:has(> .fi-logo) {
+            display: none;
+        }
+    }
+}
+
+/*
+ * Touch screens: small link buttons get a finger-sized hit area around them
+ * without taking up more space.
+ */
+@media (pointer: coarse) {
+    .fi-link::after {
+        content: '';
+        position: absolute;
+        inset: -0.5rem -0.25rem;
+    }
+}
+
+/*
+ * Safari on iOS zooms into inputs with less than 16px. Filament guards its
+ * own inputs, the date range picker needs the same.
+ */
+@supports (-webkit-touch-callout: none) {
+    .fi-body .fi-date-range-picker .fi-date-range-picker-input {
+        font-size: var(--text-base);
+    }
+}

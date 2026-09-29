@@ -36,7 +36,8 @@ class RoundsTable
                 TextColumn::make('cart_items_count')
                     ->label('Artikel')
                     ->badge()
-                    ->color('gray'),
+                    ->color('gray')
+                    ->visibleFrom('sm'),
                 TextColumn::make('shopping_deadline')
                     ->label('Einkauf bis')
                     ->date('d.m.Y')
@@ -45,11 +46,13 @@ class RoundsTable
                     ->label('Zahlung bis')
                     ->date('d.m.Y')
                     ->color('gray')
+                    ->visibleFrom('sm')
                     ->toggleable(),
                 TextColumn::make('expected_delivery')
                     ->label('Lieferung')
                     ->date('d.m.Y')
                     ->color('gray')
+                    ->visibleFrom('sm')
                     ->toggleable(),
                 TextColumn::make('updated_at')
                     ->label('Aktiv.')

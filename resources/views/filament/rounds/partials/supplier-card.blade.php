@@ -104,9 +104,9 @@
 
     <div class="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-3 dark:border-white/5">
         @if ($editable)
-            <div class="flex items-center gap-2 text-sm">
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                 <span>Versand</span>
-                <x-filament::input.wrapper suffix="€" class="w-32">
+                <x-filament::input.wrapper suffix="€" class="w-32 shrink-0">
                     <x-filament::input
                         type="text"
                         inputmode="decimal"

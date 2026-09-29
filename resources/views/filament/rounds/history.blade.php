@@ -28,7 +28,7 @@
     @foreach ($drafts as $draft)
         <div class="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
-                <h4 class="text-sm font-medium">Entwurf: {{ $draft->subject }}</h4>
+                <h4 class="min-w-0 text-sm font-medium">Entwurf: {{ $draft->subject }}</h4>
                 <div class="flex items-center gap-2">
                     <x-foodpecker.action :action="($this->deleteDraftAction)(['draft' => $draft->id])" />
                     <x-foodpecker.action :action="($this->sendDraftAction)(['draft' => $draft->id])" />
@@ -49,7 +49,7 @@
         <div x-data="{ showAll: false }">
             <ul class="space-y-2 text-sm">
                 @foreach ($entries as $index => $entry)
-                    <li @if ($index >= $visibleEntries) x-show="showAll" x-cloak @endif class="flex items-baseline gap-3">
+                    <li @if ($index >= $visibleEntries) x-show="showAll" x-cloak @endif class="flex gap-0.5 max-sm:flex-col sm:items-baseline sm:gap-3">
                         <span class="whitespace-nowrap text-xs tabular-nums text-gray-400">{{ $entry['at']->format('d.m.Y H:i') }}</span>
                         @isset($entry['notification'])
                             @php $notification = $entry['notification']; @endphp

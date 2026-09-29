@@ -29,8 +29,9 @@ Der Name ist abgeleitet vom englischen *Woodpecker*, dem **[Eichelspecht](https:
 - **Konsens-basierte Bestellung** — Alle, die ein Produkt bestellt haben, stimmen pro Position mit Daumen hoch/runter ab — oder stimmen allem auf einmal zu. Jeder Vorschlag ist eine Tabelle mit einer Spalte pro Person; neue Versionen und Gegenvorschläge zeigen, was sich gegenüber dem Original geändert hat. Nur einstimmig bestätigte Bestellungen können gewählt werden; scheitern mehrere Vorschläge an einzelnen Personen, kann der Lead sie als letzten Ausweg in einer neuen Version ausschließen.
 - **Manuelle, editierbare Benachrichtigungen** — Das System erzeugt einen Änderungs-Entwurf, den der Lead direkt im Phasenwechsel anpassen und verschicken kann. Kein E-Mail-Spam.
 - **Mails an Lieferanten** — Preisanfrage, Erinnerung und Bestellung werden aus der Runde vorformuliert, mit Artikelnummern; der Lead schickt sie aus seinem eigenen Mailprogramm und hakt pro Lieferant „bestellt“ und „angekommen“ ab.
-- **Bezahlen per GiroCode** — Hat der Lead seine Bankverbindung hinterlegt, sieht jeder Empfänger, IBAN, Betrag und Verwendungszweck zum Kopieren — und einen GiroCode für die Banking-App.
+- **Bezahlen per Überweisung** — Hat der Lead seine Bankverbindung hinterlegt, sieht jeder Empfänger, IBAN, Betrag und Verwendungszweck zum Kopieren in die Banking-App.
 - **Packliste** — Für die Ausgabe eine druckbare Liste pro Person in der Reihenfolge der Abholtermine, dazu pro Produkt die Aufteilung der Gebinde.
+- **Auch auf dem Handy** — Warenkorb, Abstimmung und Zahlung passen aufs Smartphone, der Abholort öffnet die Karten-App, und Foodpecker lässt sich mit eigenem Icon zum Home-Bildschirm hinzufügen.
 - **Lead-Übergabe mit Zustimmung** — Der Lead kann die Runde abgeben, sobald die neue Person zustimmt; die Aufwandsentschädigung wandert mit.
 - **Mitglieder & Profile** — Einladungen gehen an mehrere Adressen auf einmal (durch Komma getrennt). Bei der Registrierung gibt jede Person Handynummer, Wohnort und die Größe ihres Haushalts an; im Profil kommt ein Foto dazu. Die Mitglieder einer Gruppe sehen gegenseitig ihre Kontaktdaten.
 - **Aktivitäten-Stream, Notizen & Dokumente** — Wer hat wann was geändert? Notizen und Dokumente (Preislisten, Bestellbestätigungen) zu Runden, Lieferanten und Produkten helfen, aus Erfahrungen zu lernen — bei geteilten Lieferanten auch gruppenübergreifend.
@@ -139,8 +140,8 @@ Demo-Daten werden auf Servern nicht angelegt. Details: `ARCHITECTURE.md` §18.
    Antwort eintragen („Rückmeldung speichern“), Mengen bei Bedarf runden und
    oben rechts „Zur Abstimmung stellen“.
 6. Stimmen alle Betroffenen zu, „Als finale Bestellung wählen“ (startet die
-   Zahlung — mit der IBAN im Profil unter „Bankverbindung“ bekommen alle einen
-   GiroCode), Zahlungen abhaken, pro Lieferant bestellen und abhaken,
+   Zahlung — mit der IBAN im Profil unter „Bankverbindung“ sehen alle, wohin
+   sie überweisen), Zahlungen abhaken, pro Lieferant bestellen und abhaken,
    Abholtermine festlegen, Lieferungen abhaken, mit der Packliste ausgeben,
    Abholung abhaken.
 

@@ -52,7 +52,7 @@ class EditProfile extends ProfilePage
                 ->id('bank')
                 ->icon(Heroicon::OutlinedBanknotes)
                 ->schema([
-                    Text::make('Leitest du eine Runde, überweisen dir alle ihren Anteil. Mit deiner IBAN sehen sie in der Zahlungsphase Empfänger, Betrag und Verwendungszweck — und einen GiroCode für die Banking-App.'),
+                    Text::make('Leitest du eine Runde, überweisen dir alle ihren Anteil. Mit deiner IBAN sehen sie in der Zahlungsphase Empfänger, Betrag und Verwendungszweck zum Kopieren.'),
                     Grid::make(2)->schema([
                         UserFields::iban(),
                         UserFields::bankAccountHolder(),

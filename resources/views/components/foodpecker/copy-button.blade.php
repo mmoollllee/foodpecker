@@ -1,6 +1,7 @@
 {{--
     Copies a value such as an IBAN with one click — with a prompt to copy
-    by hand where the clipboard isn't available or allowed.
+    by hand where the clipboard isn't available or allowed. Padding with
+    negative margins makes a finger-sized target without moving the text.
 --}}
 @props(['value', 'label' => 'kopieren'])
 
@@ -16,7 +17,7 @@
             copyByHand();
         }
     "
-    {{ $attributes->class('text-xs font-medium text-primary-600 underline hover:text-primary-500 dark:text-primary-400') }}
+    {{ $attributes->class('-mx-1 -my-1.5 px-1 py-1.5 text-xs font-medium text-primary-600 underline hover:text-primary-500 dark:text-primary-400') }}
 >
     <span x-show="! copied">{{ $label }}</span>
     <span x-show="copied" x-cloak>✓ kopiert</span>

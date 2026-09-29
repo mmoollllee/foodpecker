@@ -202,7 +202,7 @@ Führen mehrere Vorschläge nicht zum Ergebnis, weil einzelne Personen nicht zus
 6. Solange noch nicht bezahlt wird, kann der Lead den Ausschluss rückgängig machen; Entwürfe werden dann wieder mit der Person berechnet. Zurückgezogene Vorschläge bleiben zurückgezogen.
 
 ### 4. Zahlungsphase
-Teilnehmer zahlen den Lead außerhalb der Plattform (Banküberweisung, bar, etc.). Hat der Lead seine Bankverbindung hinterlegt (im Profil oder direkt in der Zahlungsphase), sieht jeder Empfänger, IBAN, seinen Betrag und einen Verwendungszweck („Runde – Name“) zum Kopieren — dazu einen GiroCode, den die Banking-App scannt. Die Benachrichtigung zur Zahlung nennt die Bankverbindung ebenfalls. Der Lead markiert im System, wer bezahlt hat und wer nicht.
+Teilnehmer zahlen den Lead außerhalb der Plattform (Banküberweisung, bar, etc.). Hat der Lead seine Bankverbindung hinterlegt (im Profil oder direkt in der Zahlungsphase), sieht jeder Empfänger, IBAN, seinen Betrag und einen Verwendungszweck („Runde – Name“) zum Kopieren in die Banking-App. Die Benachrichtigung zur Zahlung nennt die Bankverbindung ebenfalls. Der Lead markiert im System, wer bezahlt hat und wer nicht.
 
 ### 5. Bestellung bei den Lieferanten
 Erst wenn alle Teilnehmer der finalen Bestellversion bezahlt haben, gibt der Lead die Bestellung tatsächlich bei den Lieferanten auf — mit vorformulierten Mails, die Gebinde, Artikelnummern, Preise und Versand nennen. Pro Lieferant hakt er ab, wann bestellt ist; alle sehen den Stand („Bestellt 2/3“).

@@ -16,6 +16,8 @@ use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
+use Filament\View\PanelsRenderHook;
+use Illuminate\Contracts\View\View;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -33,6 +35,7 @@ class GlobalPanelProvider extends PanelProvider
             ->id('global')
             ->path('/')
             ->brandName('Foodpecker 🪶')
+            ->favicon(asset('favicon.svg'))
             ->viteTheme('resources/css/filament/theme.css')
             ->login(Login::class)
             ->registration(Register::class)
@@ -72,6 +75,8 @@ class GlobalPanelProvider extends PanelProvider
                 'Gruppe',
             ])
             ->sidebarCollapsibleOnDesktop()
+            ->renderHook(PanelsRenderHook::HEAD_END, fn (): View => view('filament.home-screen'))
+            ->renderHook(PanelsRenderHook::TOPBAR_LOGO_AFTER, fn (): View => view('filament.topbar-group'))
             ->middleware([
                 EncryptCookies::class,
                 AddQueuedCookiesToResponse::class,

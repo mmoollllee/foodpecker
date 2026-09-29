@@ -169,9 +169,10 @@ Versand und Summen pro Person.
 
 **Bankverbindung**: IBAN, Kontoinhaber und BIC stehen am Benutzer
 (`users.iban` ohne Leerzeichen, geprüft mit `App\Rules\Iban`). Wer an einen
-Lead zahlt, sieht sie in der Zahlungsphase mit einem GiroCode
-(`App\Services\Money\GiroCode`, EPC-QR Version 002 über
-`chillerlan/php-qrcode`, das Filament mitbringt).
+Lead zahlt, sieht sie in der Zahlungsphase mit Betrag und Verwendungszweck zum
+Kopieren. Einen GiroCode gibt es bewusst nicht mehr: Die meisten öffnen die
+Runde auf dem Handy, mit dem sie auch überweisen — scannen lässt er sich dort
+nicht.
 
 ---
 
@@ -583,7 +584,7 @@ app/
 │   ├── Distribution/             Distributor, PackageMixer, PackageMix, PackageOption, Demand,
 │   │                             DistributionResult, AllocationLine
 │   ├── Estimates/                PriceEstimator, RoundEstimate, ProductEstimate
-│   ├── Money/                    Money, OrderCalculator, GiroCode
+│   ├── Money/                    Money, OrderCalculator
 │   ├── Proposals/                ProposalBuilder, ProposalWorkflow, ProposalComparison
 │   │                             (+ ProposalChanges, ItemChange)
 │   ├── Rounds/                   PhaseTransitioner, ConsensusChecker, ParticipantExclusion,
@@ -627,8 +628,8 @@ an einer Stelle:
   (anfragen, nachfassen, Rückmeldung eintragen) und den Entwurfs-Editor
   (`partials/draft-editor.blade.php`: pro Lieferant und Produkt die Gebinde,
   Mengen pro Person zum Ändern, Rundung, Abweichung zur Schätzung),
-  Bestätigung die Vorschläge, Zahlung die Zahlungen mit Bankverbindung und
-  GiroCode, Bestellung die Bestellliste je Lieferant mit vorformulierter Mail
+  Bestätigung die Vorschläge, Zahlung die Zahlungen mit der Bankverbindung zum
+  Kopieren, Bestellung die Bestellliste je Lieferant mit vorformulierter Mail
   und dem Haken „bestellt“, Lieferung die Haken „angekommen“, Abholung
   Abholort, Zeitfenster und wer schon abgeholt hat. Ab der Lieferung gibt es
   die Packliste zum Drucken (`/runden/{round}/packliste`,
@@ -664,6 +665,22 @@ Kostenzeile jedes Vorschlags (dort erklären sie die Beträge).
 „Bestätigung“ `amber`, Kategorien, Owner-Rolle …). Filament kennt nur die
 Farben, die das Panel registriert (`GlobalPanelProvider`), sonst bleibt eine
 Badge farblos. Neue Farbnamen dort ergänzen — `BadgeColorsTest` prüft das.
+
+**Auf dem Handy** (unter `sm`, 640 px) wird aus jeder Tabelle eine Liste von
+Karten, damit nichts in einer seitlich scrollenden Tabelle verschwindet:
+Warenkörbe und Vorschläge zeigen pro Produkt die eigene Zeile mit Menge, Preis
+und Daumen bzw. „Menge ändern“, darunter die Wünsche der anderen als Chips; die
+Begründungen der 👎 stehen dort ausgeschrieben, weil es kein Hover gibt.
+Zahlungen, „Mein Warenkorb“ und Mitglieder folgen demselben Muster.
+Filament-Tabellen stapeln ihre Zellen (`stackedOnMobile()` global im
+`AppServiceProvider`), Nebensächliches blendet `visibleFrom('sm')` aus. Die
+Phasen sind eine wischbare Zeile, Abschnitts-Köpfe setzen ihre Buttons unter die
+Überschrift (`resources/css/filament/theme.css`), und die Kopfzeile nennt die
+Gruppe. Dialoge mit Formular behalten ihre Buttons im Blick
+(`stickyModalFooter()` global im `AppServiceProvider`, reine Bestätigungen
+ausgenommen). Der Abholort öffnet die Karten-App zum Navigieren
+(`<x-foodpecker.map-link>`: Apple Karten auf Apple-Geräten, sonst Google Maps —
+erst beim Antippen erfährt der Dienst davon).
 
 ---
 
@@ -704,7 +721,9 @@ Anpassung `linus@foodpecker.test`.
 - **Browser-Walkthrough** (`vendor/bin/pest tests/Browser`, Pest 4 + Playwright):
   klickt die Hauptseiten in echtem Headless-Chrome durch, prüft JavaScript-Fehler
   und legt Screenshots unter `tests/Browser/Screenshots/` ab (gitignored).
-  Einmalig nötig: `npx playwright install chromium` passend zur installierten
+  `MobileTest` prüft auf einem Handy-Viewport, dass Daumen, Mengen,
+  Kopier-Buttons und Zahlungs-Haken im Bild liegen. Einmalig nötig:
+  `npx playwright install chromium` passend zur installierten
   Playwright-Version.
 
 ---
@@ -744,7 +763,11 @@ erzwingt die App https für alle generierten Links.
 - **Kein Sub-Domain-Routing** für Tenants. Pfad-Routing (`/g/{slug}`) ist
   einfacher zu testen und für Herd praktischer.
 - **Kein Vue/React-SPA-Frontend.** Filament reicht für die Verwaltungs-UI.
-- **Keine PWA, kein Push.** Manuelle E-Mails sind Konzept-Anforderung.
+- **Keine PWA, kein Push.** Manuelle E-Mails sind Konzept-Anforderung. Nur
+  ein Web-App-Manifest (`public/manifest.json`, Icons unter `public/icons/`)
+  gibt Name und Icon für den Home-Bildschirm — ohne Service Worker und mit
+  `display: minimal-ui`: Neu laden und Zurück bleiben erreichbar, weil
+  Änderungen anderer erst nach einem Refresh erscheinen.
 - **Kein Konfliktlösungs-Workflow.** Konzept sagt: "Vertrauen, Konflikte
   außerhalb der Plattform". Notizen an Runden reichen; als letzter Ausweg bei
   Blockaden hilft der Ausschluss einzelner Teilnehmer (§10).
