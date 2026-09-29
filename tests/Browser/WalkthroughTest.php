@@ -348,13 +348,14 @@ it('shows the cart of the running round and opens the add modal without a Bindin
         ->assertSee('Mein Warenkorb')
         ->assertSee('Frühjahr-Bestellung 2026')
         ->assertSee('Bio Dinkelmehl Type 630')
-        ->assertSee('Artikel hinzufügen')
+        ->assertSee('Sortiment dieser Runde')
         ->assertNoJavaScriptErrors()
         ->screenshot(filename: '15-my-cart', fullPage: true);
 
     // Modal öffnet sauber — Regression-Test für BindingResolutionException beim Schema-Closure
-    $page->press('Artikel hinzufügen')
+    $page->click('button:has-text("Hinzufügen") >> nth=0')
         ->wait(1)
+        ->assertSee('Artikel hinzufügen')
         ->assertSee('Mengenangabe')
         ->assertSee('Produkt')
         ->assertNoJavaScriptErrors()
