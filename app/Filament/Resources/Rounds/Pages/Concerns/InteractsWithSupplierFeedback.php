@@ -15,14 +15,14 @@ use Illuminate\Support\Collection;
 /**
  * The supplier cards of the adjustment phase: ask for prices with one
  * click, then record what came back — prices per package, packages that
- * can't be delivered, shipping.
+ * can't be delivered, shipping and a credit, e.g. for returned deposit.
  */
 trait InteractsWithSupplierFeedback
 {
     /**
      * What the lead types into the cards, by supplier id.
      *
-     * @var array<int|string, array{shipping: string, prices: array<int|string, string>, unavailable: array<int|string, bool>}>
+     * @var array<int|string, array{shipping: string, credit: string, credit_note: string, prices: array<int|string, string>, unavailable: array<int|string, bool>}>
      */
     public array $supplierFeedback = [];
 
@@ -54,6 +54,27 @@ trait InteractsWithSupplierFeedback
     public function feedbackPackages(Supplier $supplier): Collection
     {
         return app(SupplierFeedback::class)->packagesFor($this->getRound(), $supplier)->groupBy('product_id');
+    }
+
+    /**
+     * Packages worth a look on the cards: those the lead's draft orders and
+     * those the supplier said something about. The others are one click
+     * away.
+     *
+     * @return array<int, int> price tier ids
+     */
+    public function relevantFeedbackTierIds(): array
+    {
+        $round = $this->getRound();
+
+        return collect($round->leadDraft()?->items ?? [])
+            ->flatMap(fn ($item) => $item->packages->pluck('price_tier_id'))
+            ->merge($round->packagePrices()->pluck('price_tier_id'))
+            ->filter()
+            ->map(fn ($id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
     }
 
     /**
@@ -121,6 +142,7 @@ trait InteractsWithSupplierFeedback
 
         $input = $this->supplierFeedback[$supplierId] ?? [];
         $shipping = $this->parseMoney($input['shipping'] ?? '', 'Versandkosten');
+        $credit = $this->parseMoney($input['credit'] ?? '', 'Gutschrift');
         $prices = [];
 
         // Only packages the card shows: what it doesn't know about stays as saved.
@@ -130,12 +152,14 @@ trait InteractsWithSupplierFeedback
             }
         }
 
-        if (in_array(false, [$shipping, ...$prices], true)) {
+        if (in_array(false, [$shipping, $credit, ...$prices], true)) {
             return;
         }
 
         $saved = $this->attempt(fn () => app(SupplierFeedback::class)->record($this->getRound(), $supplier, [
             'shipping_cents' => $shipping,
+            'credit_cents' => $credit,
+            'credit_note' => $input['credit_note'] ?? null,
             'prices' => $prices,
             'unavailable' => array_map(fn (mixed $value): bool => (bool) $value, $input['unavailable'] ?? []),
         ], $this->currentUser()), 'Rückmeldung nicht gespeichert');
@@ -171,6 +195,8 @@ trait InteractsWithSupplierFeedback
 
             $saved = [
                 'shipping' => $record?->shipping_cents !== null ? Money::toInputString($record->shipping_cents) : '',
+                'credit' => $record?->credit_cents ? Money::toInputString($record->credit_cents) : '',
+                'credit_note' => (string) $record?->credit_note,
                 'prices' => $tiers->mapWithKeys(fn (PriceTier $tier): array => [
                     $tier->id => ($cents = $prices->get($tier->id)?->price_cents) !== null ? Money::toInputString($cents) : '',
                 ])->all(),
@@ -183,6 +209,8 @@ trait InteractsWithSupplierFeedback
 
             $this->supplierFeedback[$supplier->id] = $typed === null ? $saved : [
                 'shipping' => $typed['shipping'] ?? $saved['shipping'],
+                'credit' => $typed['credit'] ?? $saved['credit'],
+                'credit_note' => $typed['credit_note'] ?? $saved['credit_note'],
                 'prices' => ($typed['prices'] ?? []) + $saved['prices'],
                 'unavailable' => ($typed['unavailable'] ?? []) + $saved['unavailable'],
             ];

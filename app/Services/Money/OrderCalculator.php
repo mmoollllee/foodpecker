@@ -13,6 +13,8 @@ class OrderCalculator
      *   - goods: sum of the positions, split by the allocations
      *   - shipping: per supplier, split in proportion to what everybody
      *     gets from that supplier
+     *   - credits: what a supplier credits (e.g. returned deposit), split
+     *     like shipping and taken off
      *   - lead fee and platform fee: percentages of the goods, split in
      *     proportion to the goods
      *   - round-up donation: per participant, optional
@@ -70,6 +72,25 @@ class OrderCalculator
             }
         }
 
+        // Credits (e.g. returned deposit) go back like shipping: in proportion to the goods.
+        $creditShares = [];
+        $credit = 0;
+
+        foreach ($proposal->credit_by_supplier ?? [] as $supplierId => $cents) {
+            $receivers = $perUserAndSupplier[(int) $supplierId] ?? [];
+
+            if ($receivers === [] || (int) $cents <= 0) {
+                continue;
+            }
+
+            ksort($receivers);
+            $credit += (int) $cents;
+
+            foreach (Money::splitProportionally((int) $cents, $receivers) as $userId => $share) {
+                $creditShares[$userId] = ($creditShares[$userId] ?? 0) + $share;
+            }
+        }
+
         $perParticipant = [];
 
         foreach ($perUser as $userId => $userGoods) {
@@ -80,7 +101,7 @@ class OrderCalculator
                 ->firstWhere('user_id', $userId)?->round_up_to_cents ?? 0);
 
             $roundUpDonation = 0;
-            $subtotal = $userGoods + ($shippingShares[$userId] ?? 0) + $userLead + $userPlatform;
+            $subtotal = $userGoods + ($shippingShares[$userId] ?? 0) - ($creditShares[$userId] ?? 0) + $userLead + $userPlatform;
             if ($roundUp > 0 && $subtotal > 0) {
                 $roundUpDonation = max(0, Money::roundUpTo($subtotal, $roundUp) - $subtotal);
             }
@@ -92,6 +113,7 @@ class OrderCalculator
                 leadFeeCents: $userLead,
                 platformFeeCents: $userPlatform,
                 roundUpDonationCents: $roundUpDonation,
+                creditShareCents: $creditShares[$userId] ?? 0,
             );
         }
 
@@ -109,6 +131,7 @@ class OrderCalculator
                 leadFeeCents: $last->leadFeeCents + $leadDelta,
                 platformFeeCents: $last->platformFeeCents + $platformDelta,
                 roundUpDonationCents: $last->roundUpDonationCents,
+                creditShareCents: $last->creditShareCents,
             );
         }
 
@@ -117,8 +140,9 @@ class OrderCalculator
             shippingCents: $shipping,
             leadFeeCents: $leadFee,
             platformFeeCents: $platformFee,
-            grandTotalCents: $goods + $shipping + $leadFee + $platformFee,
+            grandTotalCents: $goods + $shipping - $credit + $leadFee + $platformFee,
             perParticipant: $perParticipant,
+            creditCents: $credit,
         );
     }
 }

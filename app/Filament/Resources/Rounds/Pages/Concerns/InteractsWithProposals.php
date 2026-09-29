@@ -9,7 +9,10 @@ use App\Enums\VoteValue;
 use App\Models\CartItem;
 use App\Models\OrderProposal;
 use App\Models\PriceTier;
+use App\Models\Product;
+use App\Models\ProposalAllocation;
 use App\Models\ProposalItem;
+use App\Models\User;
 use App\Services\Estimates\PriceEstimator;
 use App\Services\Estimates\RoundEstimate;
 use App\Services\Money\OrderCalculator;
@@ -18,11 +21,13 @@ use App\Services\Proposals\ProposalBuilder;
 use App\Services\Proposals\ProposalChanges;
 use App\Services\Proposals\ProposalComparison;
 use App\Services\Proposals\ProposalWorkflow;
+use App\Services\Proposals\ShareAdjustment;
 use App\Services\Rounds\ConsensusChecker;
 use App\Services\Rounds\ParticipantExclusion;
 use App\Services\Rounds\PhaseTransitioner;
 use App\Services\Rounds\ProposalConsensus;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -140,7 +145,7 @@ trait InteractsWithProposals
 
                 return [
                     'automatic' => ! $item?->packages_fixed,
-                    'counts' => $item?->product?->priceTiers
+                    'counts' => $item?->product?->tiersFor($this->getRound()->group_id)
                         ->mapWithKeys(fn (PriceTier $tier): array => [$tier->id => $item->packages->firstWhere('price_tier_id', $tier->id)?->count ?? 0])
                         ->all() ?? [],
                 ];
@@ -150,7 +155,7 @@ trait InteractsWithProposals
                     ->label('Automatisch die günstigste Kombination')
                     ->live(),
                 Grid::make(2)
-                    ->schema($this->proposalItemFromArguments($arguments)?->product?->priceTiers
+                    ->schema($this->proposalItemFromArguments($arguments)?->product?->tiersFor($this->getRound()->group_id)
                         ->map(fn (PriceTier $tier): TextInput => TextInput::make('counts.'.$tier->id)
                             ->label($tier->label)
                             ->integer()
@@ -330,9 +335,11 @@ trait InteractsWithProposals
     {
         return Action::make('voteUp')
             ->label('👍')
-            ->tooltip(fn (array $arguments): string => $this->decidesOn($arguments)
-                ? 'Daumen hoch — passt für mich'
-                : 'Du hast das nicht bestellt — deine Stimme zählt nur als Meinung.')
+            ->tooltip(fn (array $arguments): string => match (true) {
+                ! $this->decidesOn($arguments) => 'Du hast das nicht bestellt — deine Stimme zählt nur als Meinung.',
+                $this->myVoteIsCarriedOver($arguments) => 'Deine Stimme zu genau dieser Menge aus einem anderen Vorschlag gilt hier auch — klick, um sie hier festzuhalten.',
+                default => 'Daumen hoch — passt für mich',
+            })
             ->color(fn (array $arguments): string => $this->myVote($arguments) === VoteValue::Up ? 'success' : 'gray')
             ->outlined(fn (array $arguments): bool => $this->myVote($arguments) !== VoteValue::Up)
             ->size('xs')
@@ -488,7 +495,7 @@ trait InteractsWithProposals
             return;
         }
 
-        $this->attempt(fn () => app(ProposalBuilder::class)->setAllocation($item, $userId, $quantity), 'Menge nicht geändert');
+        $this->attempt(fn () => app(ProposalBuilder::class)->setAllocation($item, $userId, $quantity, $this->currentUser()), 'Menge nicht geändert');
     }
 
     public function resetAllocation(int $itemId, int $userId): void
@@ -496,8 +503,253 @@ trait InteractsWithProposals
         $item = $this->proposalItemFromArguments(['item' => $itemId]);
 
         if ($this->canEditProposal($item?->proposal)) {
-            $this->attempt(fn () => app(ProposalBuilder::class)->setAllocation($item, $userId, null), 'Menge nicht geändert');
+            $this->attempt(fn () => app(ProposalBuilder::class)->setAllocation($item, $userId, null, $this->currentUser()), 'Menge nicht geändert');
         }
+    }
+
+    /**
+     * Strikes a product from a draft for good — or takes it back in.
+     */
+    public function dropItemAction(): Action
+    {
+        return Action::make('dropItem')
+            ->label(fn (array $arguments): string => $this->proposalItemFromArguments($arguments)?->isDropped() ? 'Wieder aufnehmen' : 'Streichen')
+            ->icon(fn (array $arguments) => $this->proposalItemFromArguments($arguments)?->isDropped() ? Heroicon::OutlinedArrowUturnLeft : Heroicon::OutlinedNoSymbol)
+            ->color('gray')
+            ->link()
+            ->size('xs')
+            ->visible(fn (array $arguments): bool => $this->canEditProposal($this->proposalItemFromArguments($arguments)?->proposal))
+            ->requiresConfirmation(fn (array $arguments): bool => ! $this->proposalItemFromArguments($arguments)?->isDropped())
+            ->modalHeading(fn (array $arguments): string => ($this->proposalItemFromArguments($arguments)?->product?->name ?? 'Position').' streichen?')
+            ->modalDescription('Das Produkt wird nicht bestellt. Wer es bestellt hat, stimmt darüber ab — von Hand gesetzte Mengen dieser Position fallen weg.')
+            ->modalSubmitActionLabel('Streichen')
+            ->action(function (array $arguments): void {
+                $item = $this->proposalItemFromArguments($arguments);
+
+                if ($item === null) {
+                    return;
+                }
+
+                $dropped = ! $item->isDropped();
+
+                if ($this->attempt(fn () => app(ProposalBuilder::class)->setDropped($item, $dropped), 'Position nicht geändert')) {
+                    $this->getRound()->logActivity($dropped ? 'product_dropped' : 'product_restored', ['product' => $item->product?->name]);
+                }
+            });
+    }
+
+    /**
+     * Gives somebody who didn't order the product a share of it, e.g. to
+     * fill up a package.
+     */
+    public function addShareAction(): Action
+    {
+        return Action::make('addShare')
+            ->label('Person hinzufügen')
+            ->icon(Heroicon::OutlinedUserPlus)
+            ->color('gray')
+            ->link()
+            ->size('xs')
+            ->visible(function (array $arguments): bool {
+                $item = $this->proposalItemFromArguments($arguments);
+
+                return $item !== null && ! $item->isDropped() && $this->canEditProposal($item->proposal);
+            })
+            ->modalHeading(fn (array $arguments): string => 'Wer bekommt etwas von „'.($this->proposalItemFromArguments($arguments)?->product?->name ?? '').'“?')
+            ->modalDescription('Z. B. wer den Rest eines Sacks nimmt. Die Person stimmt dann über die Position mit ab.')
+            ->modalWidth('md')
+            ->schema(fn (array $arguments): array => [
+                Select::make('user_id')
+                    ->label('Person')
+                    ->options(fn (): array => $this->getRound()->group->memberOptions([
+                        ...$this->getRound()->participants->where('removed', true)->pluck('user_id')->all(),
+                        ...$this->proposalItemFromArguments($arguments)?->allocations->pluck('user_id')->all() ?? [],
+                    ]))
+                    ->searchable()
+                    ->required(),
+                TextInput::make('quantity')
+                    ->label('Menge')
+                    ->suffix($this->proposalItemFromArguments($arguments)?->product?->unitLabel())
+                    ->inputMode('decimal')
+                    ->required(),
+            ])
+            ->action(function (array $data, array $arguments): void {
+                $item = $this->proposalItemFromArguments($arguments);
+                $quantity = $this->parseQuantity((string) $data['quantity']);
+
+                if ($item === null || $quantity === null) {
+                    Notification::make()->title('Bitte eine Menge wie 2,5 eingeben.')->danger()->send();
+
+                    return;
+                }
+
+                if ($this->attempt(fn () => app(ProposalBuilder::class)->setAllocation($item, (int) $data['user_id'], $quantity, $this->currentUser()), 'Person nicht hinzugefügt')) {
+                    Notification::make()->title('Hinzugefügt — die Position ist neu verteilt.')->success()->send();
+                }
+            });
+    }
+
+    /**
+     * Puts a product nobody asked for into the draft — e.g. when somebody
+     * asks after the shopping ended.
+     */
+    public function addProductAction(): Action
+    {
+        return Action::make('addProduct')
+            ->label('Produkt hinzufügen')
+            ->icon(Heroicon::OutlinedPlus)
+            ->color('gray')
+            ->size('sm')
+            ->visible(fn (array $arguments): bool => $this->canEditProposal($this->proposalFromArguments($arguments)))
+            ->modalHeading('Produkt in den Vorschlag aufnehmen')
+            ->modalDescription('Für jemanden, der es nicht im Warenkorb hat — die Person stimmt dann darüber ab.')
+            ->modalWidth('lg')
+            ->schema(fn (array $arguments): array => [
+                Select::make('product_id')
+                    ->label('Produkt')
+                    ->options(fn (): array => $this->getRound()->availableProductsForCart()
+                        ->whereHas('priceTiers')
+                        ->whereNotIn('products.id', $this->proposalFromArguments($arguments)?->items->pluck('product_id')->all() ?? [])
+                        ->orderBy('name')
+                        ->pluck('name', 'products.id')
+                        ->all())
+                    ->searchable()
+                    ->required(),
+                Select::make('user_id')
+                    ->label('Für wen?')
+                    ->options(fn (): array => $this->getRound()->group->memberOptions($this->getRound()->participants->where('removed', true)->pluck('user_id')->all()))
+                    ->searchable()
+                    ->required(),
+                TextInput::make('quantity')
+                    ->label('Menge')
+                    ->inputMode('decimal')
+                    ->required(),
+            ])
+            ->action(function (array $data, array $arguments): void {
+                $proposal = $this->proposalFromArguments($arguments);
+                $product = Product::find($data['product_id']);
+                $quantity = $this->parseQuantity((string) $data['quantity']);
+
+                if ($proposal === null || $product === null || $quantity === null) {
+                    Notification::make()->title('Bitte Produkt, Person und eine Menge wie 2,5 angeben.')->danger()->send();
+
+                    return;
+                }
+
+                $added = $this->attempt(fn () => app(ProposalBuilder::class)->addProduct($proposal, $product, (int) $data['user_id'], $quantity, $this->currentUser()), 'Produkt nicht aufgenommen');
+
+                if ($added) {
+                    $this->getRound()->logActivity('product_added', ['product' => $product->name, 'name' => User::find($data['user_id'])?->fullName()]);
+                    Notification::make()->title($product->name.' ist im Vorschlag.')->success()->send();
+                }
+            });
+    }
+
+    /**
+     * Everybody may change their own share of the lead's draft while it is
+     * prepared — if the packages add up better afterwards.
+     */
+    public function adjustShareAction(): Action
+    {
+        return Action::make('adjustShare')
+            ->label(fn (array $arguments): string => $this->myAllocation($this->proposalItemFromArguments($arguments)) ? 'Menge anpassen' : 'Dazunehmen')
+            ->icon(Heroicon::OutlinedScale)
+            ->color('primary')
+            ->link()
+            ->size('xs')
+            ->visible(function (array $arguments): bool {
+                $item = $this->proposalItemFromArguments($arguments);
+
+                return $item !== null
+                    && ! $this->canEditProposal($item->proposal)
+                    && app(ShareAdjustment::class)->misfit($item) > 0.001
+                    && app(ShareAdjustment::class)->canAdjust($item, $this->currentUser());
+            })
+            ->modalHeading(fn (array $arguments): string => $this->proposalItemFromArguments($arguments)?->product?->name ?? 'Menge anpassen')
+            ->modalDescription(fn (array $arguments): string => $this->shareAdjustmentHint($this->proposalItemFromArguments($arguments)))
+            ->modalWidth('md')
+            ->modalSubmitActionLabel('Übernehmen')
+            ->fillForm(fn (array $arguments): array => [
+                'quantity' => CartItem::toInputString((float) ($this->myAllocation($this->proposalItemFromArguments($arguments))?->quantity ?? 0)),
+            ])
+            ->schema(fn (array $arguments): array => [
+                TextInput::make('quantity')
+                    ->label('Meine Menge')
+                    ->suffix($this->proposalItemFromArguments($arguments)?->product?->unitLabel())
+                    ->inputMode('decimal')
+                    ->required(),
+            ])
+            ->action(function (array $data, array $arguments): void {
+                $item = $this->proposalItemFromArguments($arguments);
+                $quantity = $this->parseQuantity((string) $data['quantity']);
+
+                if ($item === null || $quantity === null) {
+                    Notification::make()->title('Bitte eine Menge wie 2,5 eingeben.')->danger()->send();
+
+                    return;
+                }
+
+                if ($this->attempt(fn () => app(ShareAdjustment::class)->adjust($item, $this->currentUser(), $quantity), 'Menge nicht geändert')) {
+                    Notification::make()->title('Danke — deine Menge ist angepasst.')->success()->send();
+                }
+            });
+    }
+
+    public function withdrawShareAction(): Action
+    {
+        return Action::make('withdrawShare')
+            ->label('Zurücknehmen')
+            ->icon(Heroicon::OutlinedArrowUturnLeft)
+            ->color('gray')
+            ->link()
+            ->size('xs')
+            ->visible(function (array $arguments): bool {
+                $item = $this->proposalItemFromArguments($arguments);
+
+                return $item !== null
+                    && ! $this->canEditProposal($item->proposal)
+                    && (bool) $this->myAllocation($item)?->isSelfAdjusted()
+                    && app(ShareAdjustment::class)->canAdjust($item, $this->currentUser());
+            })
+            ->requiresConfirmation()
+            ->modalHeading('Eigene Anpassung zurücknehmen?')
+            ->modalDescription('Dann gilt wieder dein Wunsch aus dem Warenkorb — oder du bekommst nichts, wenn du das Produkt nicht bestellt hattest.')
+            ->action(function (array $arguments): void {
+                $item = $this->proposalItemFromArguments($arguments);
+
+                $item && $this->attempt(fn () => app(ShareAdjustment::class)->withdraw($item, $this->currentUser()), 'Nicht zurückgenommen');
+            });
+    }
+
+    /**
+     * What a person sees before changing their share: what doesn't add up.
+     */
+    public function shareAdjustmentHint(?ProposalItem $item): string
+    {
+        if ($item === null) {
+            return '';
+        }
+
+        $unit = $item->product?->unitLabel();
+        $state = match (true) {
+            $item->overhang() > 0.001 => CartItem::formatAmount($item->overhang(), $unit).' bleiben übrig und werden von allen mitbezahlt.',
+            $item->shortfall() > 0.001 => 'Es fehlen '.CartItem::formatAmount($item->shortfall(), $unit).'.',
+            default => 'Die Gebinde gehen auf.',
+        };
+
+        $steps = $item->isPortioned()
+            ? 'in ganzen Portionen ('.CartItem::formatAmount((float) $item->portion_size, $unit).')'
+            : 'in ganzen Packungen';
+
+        return 'Bestellt wird '.$item->describePackages().'. '.$state.' Du kannst deine Menge so ändern, dass die Gebinde besser aufgehen — '.$steps.'.';
+    }
+
+    /**
+     * The current person's share of a position, if they have one.
+     */
+    public function myAllocation(?ProposalItem $item): ?ProposalAllocation
+    {
+        return $item?->allocations->firstWhere('user_id', $this->currentUser()->id);
     }
 
     public function updateRounding(int $itemId, string $value): void
@@ -641,10 +893,11 @@ trait InteractsWithProposals
     protected function itemsAwaitingMyApproval(OrderProposal $proposal): array
     {
         $userId = $this->currentUser()->id;
+        $consensus = $this->consensusFor($proposal);
 
         return $proposal->items
             ->filter(fn (ProposalItem $item): bool => $item->stakeholderIds()->contains($userId)
-                && $item->votes->firstWhere('user_id', $userId)?->value !== VoteValue::Up)
+                && $consensus?->forItem($item->id)?->voteOf($userId) !== VoteValue::Up)
             ->values()
             ->all();
     }
@@ -673,12 +926,29 @@ trait InteractsWithProposals
     }
 
     /**
+     * The current person's vote as it counts — given here or carried over
+     * from another proposal with the same share. Opinions on positions they
+     * didn't order are shown as given.
+     *
      * @param  array<string, mixed>  $arguments
      */
     protected function myVote(array $arguments): ?VoteValue
     {
-        return $this->proposalItemFromArguments($arguments)?->votes
-            ->firstWhere('user_id', $this->currentUser()->id)?->value;
+        $item = $this->proposalItemFromArguments($arguments);
+        $userId = $this->currentUser()->id;
+
+        return $this->consensusFor($item?->proposal)?->forItem((int) $item?->id)?->voteOf($userId)
+            ?? $item?->votes->firstWhere('user_id', $userId)?->value;
+    }
+
+    /**
+     * @param  array<string, mixed>  $arguments
+     */
+    protected function myVoteIsCarriedOver(array $arguments): bool
+    {
+        $item = $this->proposalItemFromArguments($arguments);
+
+        return (bool) $this->consensusFor($item?->proposal)?->forItem((int) $item?->id)?->isCarriedOver($this->currentUser()->id);
     }
 
     /**
@@ -698,6 +968,9 @@ trait InteractsWithProposals
 
         foreach ($this->getRound()->proposals as $proposal) {
             if ($item = $proposal->items->firstWhere('id', $itemId)) {
+                // The page's round with everything loaded — instead of one query per position.
+                $proposal->setRelation('round', $this->getRound());
+
                 return $item->setRelation('proposal', $proposal);
             }
         }

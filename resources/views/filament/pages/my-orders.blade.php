@@ -48,9 +48,17 @@
                                 <td class="py-2 pr-4 font-medium">
                                     {{ $line['product'] }}
                                     <span class="text-xs font-normal text-gray-500 max-sm:block sm:hidden">{{ $line['package'] }}</span>
+                                    @if ($line['note'])
+                                        <span class="block text-xs font-normal text-amber-700 dark:text-amber-300">⚠️ {{ $line['note'] }}</span>
+                                    @endif
                                 </td>
                                 <td class="px-3 py-2 text-gray-500 max-sm:hidden">{{ $line['package'] }}</td>
-                                <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ CartItem::formatAmount($line['quantity'], $line['unit']) }}</td>
+                                <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">
+                                    {{ CartItem::formatAmount($line['delivered'], $line['unit']) }}
+                                    @if (abs($line['delivered'] - $line['quantity']) > 0.0005)
+                                        <span class="block text-xs text-gray-500">statt {{ CartItem::formatAmount($line['quantity'], $line['unit']) }}</span>
+                                    @endif
+                                </td>
                                 <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ Money::format($line['share_cents']) }}</td>
                             </tr>
                         @endforeach
@@ -61,12 +69,15 @@
             @if ($totals)
                 <div class="mt-3 grid grid-cols-2 gap-2 border-t border-gray-100 pt-2 text-xs text-gray-500 sm:grid-cols-4 dark:border-white/5">
                     <div>Waren: {{ Money::format($totals->goodsCents) }}</div>
-                    <div>Versand: {{ Money::format($totals->shippingShareCents) }}</div>
+                    <div>Versand: {{ Money::format($totals->shippingShareCents) }}@if ($totals->creditShareCents > 0), Gutschrift −{{ Money::format($totals->creditShareCents) }}@endif</div>
                     <div>Beiträge: {{ Money::format($totals->leadFeeCents + $totals->platformFeeCents) }}</div>
                     <div>Spende: {{ Money::format((int) $payment?->round_up_donation_cents) }}</div>
                 </div>
-                <div class="mt-2 flex items-center justify-end gap-3 text-sm">
-                    <span class="font-semibold tabular-nums">∑ {{ Money::format($payment?->totalCents() ?? $totals->subtotalCents()) }}</span>
+                <div class="mt-2 flex flex-wrap items-center justify-end gap-3 text-sm">
+                    @if ($payment?->refund_cents > 0)
+                        <span class="text-xs text-gray-500">abzüglich Erstattung {{ Money::format($payment->refund_cents) }}{{ $payment->refunded_at ? ' (ausgezahlt)' : '' }}</span>
+                    @endif
+                    <span class="font-semibold tabular-nums">∑ {{ Money::format($payment?->dueCents() ?? $totals->subtotalCents()) }}</span>
                     @if ($payment)
                         <x-filament::badge :color="$payment->status->getColor()" size="sm">{{ $payment->status->getLabel() }}</x-filament::badge>
                     @endif

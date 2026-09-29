@@ -5,6 +5,7 @@ use App\Models\CartItem;
 use App\Models\PriceTier;
 use App\Models\RoundPackagePrice;
 use App\Models\RoundSupplier;
+use App\Models\User;
 use App\Services\Proposals\ProposalBuilder;
 use Illuminate\Validation\ValidationException;
 
@@ -232,4 +233,140 @@ it('refuses to fix a package size the supplier can\'t deliver', function () {
 
     expect(fn () => $this->builder->setPackageCounts($item, [$sack->id => 1]))
         ->toThrow(ValidationException::class, '„25 kg Sack“ ist laut Lieferant nicht lieferbar.');
+});
+
+it('hands the rest of a package to somebody who did not order the product and keeps it on recalculation', function () {
+    $rice = productWithTier($this->group, packageAmount: 10, priceCents: 3000);
+    CartItem::factory()->for($this->round)->exact(7)->create(['user_id' => $this->anna->id, 'product_id' => $rice->id]);
+    $proposal = $this->builder->createFromCarts($this->round, $this->lead, ['title' => 'P']);
+
+    $this->builder->setAllocation($proposal->items()->firstOrFail(), $this->ben->id, 3, $this->lead);
+    $item = $this->builder->recalculate($proposal)->items->firstOrFail();
+    $ben = $item->allocations->firstWhere('user_id', $this->ben->id);
+
+    expect($item->overhang())->toBe(0.0)
+        ->and((float) $ben->quantity)->toBe(3.0)
+        ->and($ben->share_cents)->toBe(900)
+        ->and($ben->adjusted_by_user_id)->toBe($this->lead->id);
+});
+
+it('takes a share away again from somebody without a wish for the product', function () {
+    $rice = productWithTier($this->group, packageAmount: 10, priceCents: 3000);
+    CartItem::factory()->for($this->round)->exact(7)->create(['user_id' => $this->anna->id, 'product_id' => $rice->id]);
+    $item = $this->builder->createFromCarts($this->round, $this->lead, ['title' => 'P'])->items()->firstOrFail();
+    $this->builder->setAllocation($item, $this->ben->id, 3, $this->lead);
+
+    $item = $this->builder->setAllocation($item->fresh(), $this->ben->id, null, $this->lead);
+
+    expect($item->stakeholderIds()->all())->toBe([$this->anna->id]);
+});
+
+it('hands shares only to members of the group', function () {
+    $rice = productWithTier($this->group, packageAmount: 10, priceCents: 3000);
+    CartItem::factory()->for($this->round)->exact(7)->create(['user_id' => $this->anna->id, 'product_id' => $rice->id]);
+    $item = $this->builder->createFromCarts($this->round, $this->lead, ['title' => 'P'])->items()->firstOrFail();
+
+    expect(fn () => $this->builder->setAllocation($item, User::factory()->create()->id, 3))
+        ->toThrow(ValidationException::class, 'Nur Mitglieder der Gruppe können etwas bekommen.');
+});
+
+it('puts a product nobody ordered into a draft for somebody', function () {
+    $rice = productWithTier($this->group, packageAmount: 10, priceCents: 3000);
+    $noodles = productWithTier($this->group, packageAmount: 5, priceCents: 1500);
+    CartItem::factory()->for($this->round)->exact(10)->create(['user_id' => $this->anna->id, 'product_id' => $rice->id]);
+    $proposal = $this->builder->createFromCarts($this->round, $this->lead, ['title' => 'P']);
+
+    $item = $this->builder->addProduct($proposal, $noodles, $this->ben->id, 5, $this->lead);
+    $this->builder->recalculate($proposal);
+
+    expect($item->fresh()->describePackages())->toBe('1 × 5 kg')
+        ->and($item->fresh()->allocations->sole()->user_id)->toBe($this->ben->id);
+});
+
+it('keeps a struck product struck when the draft is recalculated', function () {
+    $coffee = productWithTier($this->group, packageAmount: 8, priceCents: 5300);
+    CartItem::factory()->for($this->round)->exact(3)->create(['user_id' => $this->anna->id, 'product_id' => $coffee->id]);
+    $proposal = $this->builder->createFromCarts($this->round, $this->lead, ['title' => 'P']);
+
+    $this->builder->setDropped($proposal->items()->firstOrFail(), true);
+    $item = $this->builder->recalculate($proposal)->items->firstOrFail();
+
+    expect($item->isDropped())->toBeTrue()
+        ->and($item->packages)->toBeEmpty()
+        ->and($item->total_price_cents)->toBe(0)
+        ->and($item->stakeholderIds()->all())->toBe([$this->anna->id])
+        ->and($item->blockingProblem())->toBeNull();
+});
+
+it('strikes a product for good once everybody who ordered it is set to nothing', function () {
+    $coffee = productWithTier($this->group, packageAmount: 8, priceCents: 5300);
+    CartItem::factory()->for($this->round)->exact(3)->create(['user_id' => $this->anna->id, 'product_id' => $coffee->id]);
+    CartItem::factory()->for($this->round)->exact(2)->create(['user_id' => $this->ben->id, 'product_id' => $coffee->id]);
+    $proposal = $this->builder->createFromCarts($this->round, $this->lead, ['title' => 'P']);
+
+    $this->builder->setAllocation($proposal->items()->firstOrFail(), $this->anna->id, 0);
+    $this->builder->setAllocation($proposal->items()->firstOrFail(), $this->ben->id, 0);
+    $this->builder->recalculate($proposal);
+
+    expect($proposal->items()->sole()->isDropped())->toBeTrue();
+});
+
+it('takes a struck product back in as the carts want it', function () {
+    $coffee = productWithTier($this->group, packageAmount: 8, priceCents: 5300);
+    CartItem::factory()->for($this->round)->exact(8)->create(['user_id' => $this->anna->id, 'product_id' => $coffee->id]);
+    $item = $this->builder->createFromCarts($this->round, $this->lead, ['title' => 'P'])->items()->firstOrFail();
+    $this->builder->setDropped($item, true);
+
+    $item = $this->builder->setDropped($item->fresh(), false);
+
+    expect($item->isDropped())->toBeFalse()
+        ->and($item->describePackages())->toBe('1 × 8 kg');
+});
+
+it('moves exact wishes by the round\'s tolerance so a sack fits', function () {
+    $this->round->update(['quantity_tolerance_percent' => 20]);
+    $flour = productWithTier($this->group, packageAmount: 25, priceCents: 5000);
+    CartItem::factory()->for($this->round)->exact(12)->create(['user_id' => $this->anna->id, 'product_id' => $flour->id]);
+    CartItem::factory()->for($this->round)->exact(11)->create(['user_id' => $this->ben->id, 'product_id' => $flour->id]);
+
+    $item = $this->builder->createFromCarts($this->round->fresh(), $this->lead, ['title' => 'P'])->items()->firstOrFail();
+
+    expect($item->describePackages())->toBe('1 × 25 kg')
+        ->and($item->overhang())->toBe(0.0)
+        ->and($item->allocatedQuantity())->toBe(25.0);
+});
+
+it('takes what a supplier credits into the draft', function () {
+    $flour = productWithTier($this->group, packageAmount: 25, priceCents: 4800);
+    CartItem::factory()->for($this->round)->exact(25)->create(['user_id' => $this->anna->id, 'product_id' => $flour->id]);
+    RoundSupplier::create(['round_id' => $this->round->id, 'supplier_id' => $flour->supplier_id, 'shipping_cents' => 0, 'credit_cents' => 535]);
+
+    $proposal = $this->builder->createFromCarts($this->round, $this->lead, ['title' => 'P']);
+
+    expect($proposal->creditCentsFor($flour->supplier_id))->toBe(535);
+});
+
+it('keeps whole packages closed for whom wants them until the share is set by hand', function () {
+    $this->round->update(['quantity_tolerance_percent' => 20]);
+    $rice = productWithTier($this->group, packageAmount: 25, priceCents: 5000);
+    CartItem::factory()->for($this->round)->exact(25)->create([
+        'user_id' => $this->anna->id, 'product_id' => $rice->id, 'whole_packages' => true,
+    ]);
+    CartItem::factory()->for($this->round)->exact(22)->create(['user_id' => $this->ben->id, 'product_id' => $rice->id]);
+
+    $item = $this->builder->createFromCarts($this->round->fresh(), $this->lead, ['title' => 'P'])->items()->with(['packages', 'allocations'])->firstOrFail();
+    $sack = $item->packages->first();
+    $anna = $item->allocations->firstWhere('user_id', $this->anna->id);
+
+    expect($item->describePackages())->toBe('2 × 25 kg')
+        ->and($anna->package_counts)->toBe([$sack->id => 1])
+        ->and($anna->describePackages($item))->toBe('1 × 25 kg')
+        ->and($anna->share_cents)->toBe(5000)
+        ->and($item->allocations->firstWhere('user_id', $this->ben->id)->quantity)->toEqual(25.0);
+
+    $weighedOut = $this->builder->setAllocation($item, $this->anna->id, 25)->allocations->firstWhere('user_id', $this->anna->id);
+    $closedAgain = $this->builder->setAllocation($item->fresh(), $this->anna->id, null)->allocations->firstWhere('user_id', $this->anna->id);
+
+    expect($weighedOut->package_counts)->toBeNull()
+        ->and($closedAgain->package_counts)->not->toBeNull();
 });

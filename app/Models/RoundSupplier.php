@@ -18,6 +18,8 @@ class RoundSupplier extends Model
         'inquired_at',
         'responded_at',
         'shipping_cents',
+        'credit_cents',
+        'credit_note',
         'ordered_at',
         'delivered_at',
         'notes',
@@ -29,6 +31,7 @@ class RoundSupplier extends Model
             'inquired_at' => 'datetime',
             'responded_at' => 'datetime',
             'shipping_cents' => 'integer',
+            'credit_cents' => 'integer',
             'ordered_at' => 'datetime',
             'delivered_at' => 'datetime',
         ];

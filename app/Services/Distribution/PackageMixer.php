@@ -14,6 +14,11 @@ namespace App\Services\Distribution;
  * cheapest one when nothing fits; the rest is paid by all. On equal prices
  * the one overshooting less wins. A size with a minimum order is either not
  * used or used at least that often.
+ *
+ * With a target — the amount people wished for before their wishes were
+ * widened by the round's tolerance — the combination closest to it wins
+ * among those with the same price per unit, so wishes move no further than
+ * the packages demand.
  */
 class PackageMixer
 {
@@ -34,9 +39,15 @@ class PackageMixer
     private const MAX_MINIMUM_ORDER_SIZES = 4;
 
     /**
-     * @param  array<int, PackageOption>  $options
+     * The target of the current search, in grid steps.
      */
-    public function best(array $options, float $min, float $max): PackageMix
+    private ?int $targetSteps = null;
+
+    /**
+     * @param  array<int, PackageOption>  $options
+     * @param  float|null  $target  Preferred total among combinations with the same price per unit.
+     */
+    public function best(array $options, float $min, float $max, ?float $target = null): PackageMix
     {
         $options = array_values(array_filter($options, fn (PackageOption $option): bool => $option->available && $option->amount > 0));
         $max = max($max, $min);
@@ -51,6 +62,7 @@ class PackageMixer
 
         $minSteps = max(0, (int) ceil($min * self::PRECISION / $grid - 0.001));
         $maxSteps = max($minSteps, (int) floor($max * self::PRECISION / $grid + 0.001));
+        $this->targetSteps = $target !== null ? (int) round($target * self::PRECISION / $grid) : null;
         $largest = max(array_map(fn (int $size, PackageOption $option): int => $size * $option->minOrderPackages, $sizes, $options));
         $limit = $maxSteps + $largest;
 
@@ -98,6 +110,47 @@ class PackageMixer
             if ($option->available && $option->priceTierId !== null) {
                 $counts[$index] = max(0, (int) ($countsByTierId[$option->priceTierId] ?? 0));
             }
+        }
+
+        return PackageMix::fromCounts($options, $counts);
+    }
+
+    /**
+     * The cheapest combination that holds exactly the amount — with fewer
+     * packages on the same price — or null if none does, e.g. 30 kg as one
+     * 25 kg sack and one 5 kg bag. Minimum orders don't count here: they
+     * apply to the whole order.
+     *
+     * @param  array<int, PackageOption>  $options
+     */
+    public function exact(array $options, float $amount): ?PackageMix
+    {
+        $options = array_values(array_filter($options, fn (PackageOption $option): bool => $option->available && $option->amount > 0));
+
+        if ($options === [] || $amount <= 0) {
+            return null;
+        }
+
+        $units = array_map(fn (PackageOption $option): int => max(1, (int) round($option->amount * self::PRECISION)), $options);
+        $grid = array_reduce($units, fn (int $carry, int $unit): int => $this->gcd($carry, $unit), 0);
+        $wanted = $amount * self::PRECISION / $grid;
+        $steps = (int) round($wanted);
+
+        if (abs($wanted - $steps) > 0.001 || $steps > self::GRID_LIMIT) {
+            return null;
+        }
+
+        $sizes = array_map(fn (int $unit): int => intdiv($unit, $grid), $units);
+        [$cost, , $choice] = $this->cheapestPerAmount($sizes, $options, array_keys($options), $steps);
+
+        if ($cost[$steps] < 0) {
+            return null;
+        }
+
+        $counts = [];
+
+        for ($rest = $steps; $rest > 0; $rest -= $sizes[$choice[$rest]]) {
+            $counts[$choice[$rest]] = ($counts[$choice[$rest]] ?? 0) + 1;
         }
 
         return PackageMix::fromCounts($options, $counts);
@@ -221,8 +274,9 @@ class PackageMixer
     }
 
     /**
-     * Within the wanted range: the lower price per unit, then the lower
-     * price, then fewer packages.
+     * Within the wanted range: the lower price per unit, then — with a
+     * target — the total closer to it, then the lower price, then fewer
+     * packages.
      *
      * @param  array{steps: int, cost: int, packages: int, fits: bool, overshoot: int}  $a
      * @param  array{steps: int, cost: int, packages: int, fits: bool, overshoot: int}  $b
@@ -233,6 +287,14 @@ class PackageMixer
 
         if ($perUnit !== 0) {
             return $perUnit < 0;
+        }
+
+        if ($this->targetSteps !== null) {
+            $distance = abs($a['steps'] - $this->targetSteps) <=> abs($b['steps'] - $this->targetSteps);
+
+            if ($distance !== 0) {
+                return $distance < 0;
+            }
         }
 
         if ($a['cost'] !== $b['cost']) {

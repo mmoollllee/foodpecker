@@ -55,17 +55,20 @@ trait InteractsWithCarts
                     ->required()
                     ->visible(fn (): bool => $this->canManage())
                     ->columnSpanFull(),
-                CartItemForm::productSelect(fn (): array => $this->getRound()->availableProductsForCart()
-                    ->orderBy('name')
-                    ->pluck('name', 'products.id')
-                    ->all()),
+                CartItemForm::productSelect(
+                    fn (): array => $this->getRound()->availableProductsForCart()
+                        ->orderBy('name')
+                        ->pluck('name', 'products.id')
+                        ->all(),
+                    round: fn (): Round => $this->getRound(),
+                ),
                 CartItemForm::productCard(),
-                ...CartItemForm::quantityFields(),
+                ...CartItemForm::quantityFields(fn (): Round => $this->getRound()),
                 CartItemForm::estimateHint(
                     fn (): Round => $this->getRound(),
                     fn (Get $get): int => $this->canManage() && filled($get('user_id')) ? (int) $get('user_id') : $this->currentUser()->id,
                 ),
-                CartItemForm::preferredTierField(),
+                CartItemForm::preferredTierField(fn (): Round => $this->getRound()),
                 CartItemForm::notesField(),
             ])
             ->modalSubmitActionLabel('In den Warenkorb')
@@ -120,19 +123,20 @@ trait InteractsWithCarts
                 }
 
                 return [
-                    ...$item->only(['product_id', 'exact_quantity', 'min_quantity', 'max_quantity', 'preferred_price_tier_id', 'notes']),
+                    ...$item->only(['product_id', 'exact_quantity', 'min_quantity', 'max_quantity', 'preferred_price_tier_id', 'exact_only', 'notes']),
                     'quantity_mode' => $item->quantity_mode->value,
+                    'whole_packages' => $item->wantsWholePackages(),
                 ];
             })
             ->schema(fn (array $arguments): array => [
                 Hidden::make('product_id'),
                 CartItemForm::productCard(),
-                ...CartItemForm::quantityFields(),
+                ...CartItemForm::quantityFields(fn (): Round => $this->getRound()),
                 CartItemForm::estimateHint(
                     fn (): Round => $this->getRound(),
                     fn (): ?int => $this->cartOwnerFromArguments($arguments)?->id,
                 ),
-                CartItemForm::preferredTierField(),
+                CartItemForm::preferredTierField(fn (): Round => $this->getRound()),
                 CartItemForm::notesField(),
             ])
             ->extraModalFooterActions(fn (array $arguments): array => $this->cartItemFromArguments($arguments) === null ? [] : [

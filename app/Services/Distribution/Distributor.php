@@ -13,7 +13,9 @@ use App\Services\Money\Money;
  *     are shared out in portions. Exact wishes and amounts set by hand are
  *     handed out as they are, the rest goes to the flexible people in
  *     proportion to their room, snapped to the portion size. Everybody
- *     pays the same mixed price per unit.
+ *     pays the same mixed price per unit. Who wants their exact amount in
+ *     whole packages ("1 × 25 kg Sack, 1 × 5 kg abgepackt") gets them
+ *     unopened and pays for them; the others share the rest.
  *   - Whole packages (spaghetti in 250 g and 2 kg bags): everybody gets
  *     their own packages — of the size they prefer, or the combination
  *     that fits their wish best — and pays for them.
@@ -21,6 +23,12 @@ use App\Services\Money\Money;
  * What nobody wants within their maximum stays over and is paid by all in
  * proportion to their shares. The algorithm is deterministic and easy to
  * follow — not optimal, and the proposer can always correct it by hand.
+ *
+ * A round may allow a tolerance for exact wishes ("±20 %"): when the wishes
+ * don't add up to whole packages, exact wishes become ranges around them,
+ * so the packages fit and everybody gets about the same share more or less.
+ * Wishes that fit stay exactly as they are, and so do wishes for exactly
+ * this amount and for whole packages.
  */
 class Distributor
 {
@@ -34,6 +42,7 @@ class Distributor
      * @param  float|null  $portionSize  Null: every package goes whole to one person.
      * @param  array<int, int>|null  $fixedCounts  Package counts by price tier id, fixed by hand.
      * @param  float|null  $roundingStep  Coarser step for the flexible shares, e.g. whole kilograms.
+     * @param  float  $tolerance  How far exact wishes may move so packages fit, e.g. 0.2 for ±20 %.
      */
     public function distribute(
         array $demands,
@@ -42,14 +51,15 @@ class Distributor
         string $unit = '',
         ?array $fixedCounts = null,
         ?float $roundingStep = null,
+        float $tolerance = 0.0,
     ): DistributionResult {
         if ($demands === []) {
             return new DistributionResult(new PackageMix, [], ['Keine Warenkorb-Einträge.']);
         }
 
         return $portionSize !== null && $portionSize > 0
-            ? $this->portions($demands, $options, $portionSize, $unit, $fixedCounts, $roundingStep)
-            : $this->wholePackages($demands, $options, $unit);
+            ? $this->portions($demands, $options, $portionSize, $unit, $fixedCounts, $roundingStep, $tolerance)
+            : $this->wholePackages($demands, $options, $unit, $tolerance);
     }
 
     /**
@@ -57,15 +67,38 @@ class Distributor
      * @param  array<int, PackageOption>  $options
      * @param  array<int, int>|null  $fixedCounts
      */
-    private function portions(array $demands, array $options, float $portionSize, string $unit, ?array $fixedCounts, ?float $roundingStep): DistributionResult
+    private function portions(array $demands, array $options, float $portionSize, string $unit, ?array $fixedCounts, ?float $roundingStep, float $tolerance): DistributionResult
     {
         $notes = [];
+        $order = array_flip(array_map(fn (Demand $demand): int => $demand->userId, $demands));
+        $fixed = $fixedCounts !== null ? $this->countsOf($this->mixer->fixed($options, $fixedCounts), $options) : null;
+
+        [$whole, $reserved, $demands] = $this->reserveWholePackages($demands, $options, $portionSize, $fixed, $notes);
+
+        // Sizes that go out whole already meet their minimum order.
+        $shareOptions = $options;
+
+        foreach (array_keys($reserved) as $index) {
+            $shareOptions[$index] = $options[$index]->withoutMinimumOrder();
+        }
+
         $sumMin = array_sum(array_map(fn (Demand $demand): float => $demand->wantedMin(), $demands));
         $sumMax = array_sum(array_map(fn (Demand $demand): float => $demand->wantedMax(), $demands));
 
-        $mix = $fixedCounts !== null
-            ? $this->mixer->fixed($options, $fixedCounts)
-            : $this->mixer->best($options, $sumMin, $sumMax);
+        $mix = $fixed !== null
+            ? PackageMix::fromCounts($shareOptions, $this->withoutReserved($fixed, $reserved))
+            : $this->mixer->best($shareOptions, $sumMin, $sumMax);
+
+        if ($tolerance > 0 && ! $this->fitsWishes($mix, $sumMin, $sumMax)) {
+            $wished = ($sumMin + $sumMax) / 2;
+            $demands = array_map(fn (Demand $demand): Demand => $this->widen($demand, $tolerance, $portionSize), $demands);
+            $sumMin = array_sum(array_map(fn (Demand $demand): float => $demand->wantedMin(), $demands));
+            $sumMax = array_sum(array_map(fn (Demand $demand): float => $demand->wantedMax(), $demands));
+
+            if ($fixed === null) {
+                $mix = $this->mixer->best($shareOptions, $sumMin, $sumMax, $wished);
+            }
+        }
 
         if ($mix->isEmpty() && $sumMin > self::EPSILON) {
             $notes[] = 'Keine Gebindegröße ist lieferbar.';
@@ -106,11 +139,11 @@ class Distributor
             $notes[] = sprintf('Es fehlen %s zu den Mindestwünschen.', CartItem::formatAmount($flexibleMin - $remaining, $unit));
         }
 
-        $order = array_flip(array_map(fn (Demand $demand): int => $demand->userId, $demands));
-        $lines = [...$manual, ...$flexible];
+        $shared = [...$manual, ...$flexible];
+        $lines = [...$whole, ...$shared];
         usort($lines, fn (AllocationLine $a, AllocationLine $b): int => $order[$a->userId] <=> $order[$b->userId]);
 
-        $allocated = array_sum(array_map(fn (AllocationLine $line): float => $line->allocatedQuantity, $lines));
+        $allocated = array_sum(array_map(fn (AllocationLine $line): float => $line->allocatedQuantity, $shared));
         $overhang = max(0.0, $target - $allocated);
         $shortfall = max(0.0, $allocated - $target);
 
@@ -123,9 +156,226 @@ class Distributor
         }
 
         $this->markUnfulfilled($lines);
-        $this->assignShares($lines, $mix->totalPriceCents());
+        $this->assignShares($shared, $mix->totalPriceCents());
 
-        return new DistributionResult($mix, $lines, $notes, $overhang, $shortfall);
+        return new DistributionResult($this->withWhole($mix, $shareOptions, $options, $reserved), $lines, array_values(array_unique($notes)), $overhang, $shortfall);
+    }
+
+    /**
+     * People who want their exact amount in whole packages get them unopened
+     * and pay for them: the cheapest combination that holds the amount — 30
+     * kg as one 25 kg sack and one 5 kg bag. Only sizes that can be
+     * delivered and reach their minimum order with all whole packages
+     * together — otherwise the combination is looked for again without
+     * them; with the counts fixed by hand only what is still there, in the
+     * order of the wishes. If no combination is left, the amount is shared
+     * out like any exact wish, but the round's tolerance leaves it alone.
+     *
+     * @param  array<int, Demand>  $demands
+     * @param  array<int, PackageOption>  $options
+     * @param  array<int, int>|null  $fixed  Packages by option index, when the lead fixed them.
+     * @param  array<int, string>  $notes
+     * @return array{0: array<int, AllocationLine>, 1: array<int, int>, 2: array<int, Demand>} The lines of the whole packages, the packages they take by option index, and the demands to share.
+     */
+    private function reserveWholePackages(array $demands, array $options, float $portionSize, ?array $fixed, array &$notes): array
+    {
+        $wanted = [];
+        $shared = [];
+        $left = $fixed;
+
+        foreach ($demands as $i => $demand) {
+            if (! $demand->wholePackages || $demand->isManual() || ! $demand->isExact() || $demand->min <= self::EPSILON) {
+                $shared[$i] = $demand;
+
+                continue;
+            }
+
+            $counts = $this->wholePackageCounts($options, $portionSize, $demand->min, $left);
+
+            if ($counts === null) {
+                $shared[$i] = $demand->fixed();
+                $notes[] = $fixed === null
+                    ? 'Nicht jede ganz gewünschte Menge passt in lieferbare Gebinde — sie wird aufgeteilt.'
+                    : 'Die festgelegten Gebinde reichen nicht für alle, die ganze wollen — der Rest wird aufgeteilt.';
+
+                continue;
+            }
+
+            $wanted[$i] = $counts;
+
+            if ($left !== null) {
+                $left = $this->withoutReserved($left, $counts);
+            }
+        }
+
+        // Sizes whose minimum order the whole packages don't reach are left out, and the combinations looked for again.
+        $excluded = [];
+
+        while (($tooFew = $this->belowMinimumOrder($this->sumCounts($wanted), $options, $fixed)) !== []) {
+            $excluded += $tooFew;
+
+            foreach ($wanted as $i => $counts) {
+                if (array_intersect_key($counts, $tooFew) === []) {
+                    continue;
+                }
+
+                $counts = $this->wholePackageCounts(array_diff_key($options, $excluded), $portionSize, $demands[$i]->min);
+
+                if ($counts !== null) {
+                    $wanted[$i] = $counts;
+
+                    continue;
+                }
+
+                $shared[$i] = $demands[$i]->fixed();
+                unset($wanted[$i]);
+
+                foreach (array_keys($tooFew) as $index) {
+                    $notes[] = sprintf('%s gibt es erst ab %d Stück — ganz gewünschte werden deshalb aufgeteilt.', $options[$index]->label, $options[$index]->minOrderPackages);
+                }
+            }
+        }
+
+        $reserved = $this->sumCounts($wanted);
+
+        $lines = [];
+
+        foreach ($wanted as $i => $counts) {
+            $lines[] = new AllocationLine(
+                userId: $demands[$i]->userId,
+                requestedMin: $demands[$i]->min,
+                requestedMax: $demands[$i]->max,
+                allocatedQuantity: array_sum(array_map(fn (int $count, int $index): float => $count * $options[$index]->amount, $counts, array_keys($counts))),
+                shareCents: array_sum(array_map(fn (int $count, int $index): int => $count * $options[$index]->priceCents, $counts, array_keys($counts))),
+                packageCounts: array_combine(
+                    array_map(fn (int $index): int => (int) $options[$index]->priceTierId, array_keys($counts)),
+                    array_values($counts),
+                ),
+            );
+        }
+
+        ksort($shared);
+
+        return [$lines, $reserved, array_values($shared)];
+    }
+
+    /**
+     * The whole packages an amount of a portioned product comes in: the
+     * cheapest combination of deliverable sizes that holds it exactly, e.g.
+     * one 25 kg sack and one 5 kg bag for 30 kg. At least one of them must
+     * be bigger than a portion — whole jars are what everybody gets anyway.
+     *
+     * @param  array<int, PackageOption>  $options
+     * @param  array<int, int>|null  $limits  How many packages of each size are left, by option index.
+     * @return array<int, int>|null Package count by option index, biggest size first — null if no combination holds the amount.
+     */
+    public function wholePackageCounts(array $options, float $portionSize, float $amount, ?array $limits = null): ?array
+    {
+        $sizes = array_filter(
+            $options,
+            fn (PackageOption $option, int $index): bool => $option->available
+                && $option->priceTierId !== null
+                && ($limits === null || ($limits[$index] ?? 0) > 0),
+            ARRAY_FILTER_USE_BOTH,
+        );
+
+        $mix = $this->mixer->exact($sizes, $amount);
+        $counts = $mix === null ? [] : $this->countsOf($mix, $sizes);
+
+        $closesSomething = array_filter(array_keys($counts), fn (int $index): bool => $options[$index]->amount > $portionSize + self::EPSILON) !== [];
+        $withinLimits = $limits === null || array_filter($counts, fn (int $count, int $index): bool => $count > ($limits[$index] ?? 0), ARRAY_FILTER_USE_BOTH) === [];
+
+        return $closesSomething && $withinLimits ? $counts : null;
+    }
+
+    /**
+     * Sizes whose minimum order the given packages don't reach — unless the
+     * lead fixed the counts.
+     *
+     * @param  array<int, int>  $counts  Packages by option index.
+     * @param  array<int, PackageOption>  $options
+     * @param  array<int, int>|null  $fixed
+     * @return array<int, int>
+     */
+    private function belowMinimumOrder(array $counts, array $options, ?array $fixed): array
+    {
+        return $fixed !== null ? [] : array_filter(
+            $counts,
+            fn (int $count, int $index): bool => $count < $options[$index]->minOrderPackages,
+            ARRAY_FILTER_USE_BOTH,
+        );
+    }
+
+    /**
+     * @param  array<int, array<int, int>>  $countsByDemand
+     * @return array<int, int> Packages by option index.
+     */
+    private function sumCounts(array $countsByDemand): array
+    {
+        $sum = [];
+
+        foreach ($countsByDemand as $counts) {
+            foreach ($counts as $index => $count) {
+                $sum[$index] = ($sum[$index] ?? 0) + $count;
+            }
+        }
+
+        return $sum;
+    }
+
+    /**
+     * The shared packages together with the ones going out whole.
+     *
+     * @param  array<int, PackageOption>  $shareOptions  The options the shared packages were mixed from.
+     * @param  array<int, PackageOption>  $options
+     * @param  array<int, int>  $reserved  Whole packages by option index.
+     */
+    private function withWhole(PackageMix $mix, array $shareOptions, array $options, array $reserved): PackageMix
+    {
+        if ($reserved === []) {
+            return $mix;
+        }
+
+        $counts = $reserved;
+
+        foreach ($this->countsOf($mix, $shareOptions) as $index => $count) {
+            $counts[$index] = ($counts[$index] ?? 0) + $count;
+        }
+
+        return PackageMix::fromCounts($options, $counts);
+    }
+
+    /**
+     * @param  array<int, PackageOption>  $options  The options the mix was made of.
+     * @return array<int, int> Package count by option index.
+     */
+    private function countsOf(PackageMix $mix, array $options): array
+    {
+        $counts = [];
+
+        foreach ($mix->lines as $line) {
+            $index = array_search($line['option'], $options, true);
+
+            if ($index !== false) {
+                $counts[$index] = ($counts[$index] ?? 0) + $line['count'];
+            }
+        }
+
+        return $counts;
+    }
+
+    /**
+     * @param  array<int, int>  $counts  Packages by option index.
+     * @param  array<int, int>  $reserved
+     * @return array<int, int>
+     */
+    private function withoutReserved(array $counts, array $reserved): array
+    {
+        foreach ($reserved as $index => $count) {
+            $counts[$index] = max(0, ($counts[$index] ?? 0) - $count);
+        }
+
+        return $counts;
     }
 
     /**
@@ -136,16 +386,23 @@ class Distributor
      * @param  array<int, Demand>  $demands
      * @param  array<int, PackageOption>  $options
      */
-    private function wholePackages(array $demands, array $options, string $unit): DistributionResult
+    private function wholePackages(array $demands, array $options, string $unit, float $tolerance): DistributionResult
     {
         $demands = array_values($demands);
         $notes = [];
         $lines = [];
         $counts = [];
 
-        foreach ($demands as $demand) {
-            $personal = $this->optionsFor($demand, $options);
+        foreach ($demands as $i => $demand) {
+            $personal = $this->optionsFor($demand, $options, $tolerance, $notes);
             $personalMix = $this->mixer->best($personal, $demand->wantedMin(), $demand->wantedMax());
+
+            if ($tolerance > 0 && ! $this->fitsWishes($personalMix, $demand->wantedMin(), $demand->wantedMax())) {
+                $wished = ($demand->wantedMin() + $demand->wantedMax()) / 2;
+                $demand = $demands[$i] = $this->widen($demand, $tolerance, null);
+                $personalMix = $this->mixer->best($personal, $demand->wantedMin(), $demand->wantedMax(), $wished);
+            }
+
             $packageCounts = [];
 
             foreach ($personalMix->lines as $mixLine) {
@@ -204,6 +461,47 @@ class Distributor
     }
 
     /**
+     * Whether the packages hold exactly what was wished — then the round's
+     * tolerance isn't needed.
+     */
+    private function fitsWishes(PackageMix $mix, float $min, float $max): bool
+    {
+        if ($mix->isEmpty()) {
+            return $min <= self::EPSILON;
+        }
+
+        return $mix->totalAmount() >= $min - self::EPSILON && $mix->totalAmount() <= $max + self::EPSILON;
+    }
+
+    /**
+     * An exact wish becomes a range of the round's tolerance around it, in
+     * whole portions — never below one portion or the wish's lower end.
+     * Ranges, amounts set by hand and wishes for exactly this amount stay as
+     * they are.
+     */
+    private function widen(Demand $demand, float $tolerance, ?float $portionSize): Demand
+    {
+        if (! $demand->movesWithin($tolerance)) {
+            return $demand;
+        }
+
+        $step = $portionSize !== null && $portionSize > 0 ? $portionSize : null;
+        [$min, $max] = $demand->rangeWithin($tolerance);
+
+        if ($step !== null) {
+            $min = max($step, ceil(($min - self::EPSILON) / $step) * $step);
+            $max = floor(($max + self::EPSILON) / $step) * $step;
+        }
+
+        return new Demand(
+            userId: $demand->userId,
+            min: round(min($min, $demand->min), 3),
+            max: round(max($max, $demand->max), 3),
+            preferredTierId: $demand->preferredTierId,
+        );
+    }
+
+    /**
      * Hands packages a minimum order adds to people whose wish still has room
      * for them, whoever has the most room first. Amounts set by hand and
      * other preferred sizes stay as they are.
@@ -247,13 +545,15 @@ class Distributor
     }
 
     /**
-     * Whole packages of the preferred size, if it can be delivered. Minimum
-     * orders apply to the whole order, not to a single person.
+     * Whole packages of the preferred size, if it can be delivered and meets
+     * the wish — a 2 kg bag for "0,25 to 0,5 kg" doesn't. Minimum orders
+     * apply to the whole order, not to a single person.
      *
      * @param  array<int, PackageOption>  $options
+     * @param  array<int, string>  $notes
      * @return array<int, PackageOption>
      */
-    private function optionsFor(Demand $demand, array $options): array
+    private function optionsFor(Demand $demand, array $options, float $tolerance, array &$notes): array
     {
         $options = array_map(fn (PackageOption $option): PackageOption => $option->withoutMinimumOrder(), $options);
 
@@ -265,6 +565,12 @@ class Distributor
             $options,
             fn (PackageOption $option): bool => $option->priceTierId === $demand->preferredTierId && $option->available,
         ));
+
+        if ($preferred !== [] && ! $demand->isMetBy($preferred[0]->amount, $tolerance)) {
+            $notes[] = sprintf('%s passt nicht zu jeder gewünschten Menge — dort gibt es die passende Größe.', $preferred[0]->label);
+
+            return $options;
+        }
 
         return $preferred !== [] ? $preferred : $options;
     }

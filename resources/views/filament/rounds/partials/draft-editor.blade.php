@@ -38,6 +38,7 @@
         <div class="flex flex-wrap items-center gap-2 [&:not(:has(*))]:hidden">
             <x-foodpecker.action :action="($this->publishProposalAction)(['proposal' => $proposal->id])" />
             <x-foodpecker.action :action="($this->roundProposalAction)(['proposal' => $proposal->id])" />
+            <x-foodpecker.action :action="($this->addProductAction)(['proposal' => $proposal->id])" />
             <x-foodpecker.action :action="($this->editProposalAction)(['proposal' => $proposal->id])" />
             <x-foodpecker.action :action="($this->deleteProposalAction)(['proposal' => $proposal->id])" />
             <x-foodpecker.action :action="$this->draftMenu($proposal)" />
@@ -58,11 +59,17 @@
             @php
                 $supplier = $items->first()->product?->supplier;
                 $shipping = $proposal->shippingCentsFor($supplierId);
+                $credit = $proposal->creditCentsFor($supplierId);
             @endphp
             <div>
                 <div class="flex flex-wrap items-baseline justify-between gap-2">
                     <h4 class="text-sm font-semibold">{{ $supplier?->name ?? 'Lieferant' }}</h4>
-                    <span class="text-xs text-gray-500">Versand {{ ! $proposal->hasShippingFor((int) $supplierId) ? 'noch offen' : ($shipping > 0 ? Money::format($shipping) : 'frei') }}</span>
+                    <span class="text-xs text-gray-500">
+                        Versand {{ ! $proposal->hasShippingFor((int) $supplierId) ? 'noch offen' : ($shipping > 0 ? Money::format($shipping) : 'frei') }}
+                        @if ($credit > 0)
+                            · Gutschrift − {{ Money::format($credit) }}
+                        @endif
+                    </span>
                 </div>
 
                 <div class="mt-2 space-y-3">
@@ -72,23 +79,29 @@
                             $problem = $item->blockingProblem();
                             $overhang = $item->overhang();
                             $roundingOptions = $this->roundingOptions($item);
-                            $allocations = $item->allocations->sortBy(fn ($allocation) => $names->get((int) $allocation->user_id));
+                            $allocations = $item->allocations->sortBy(fn ($allocation) => $names->get((int) $allocation->user_id) ?? $allocation->user?->first_name);
                         @endphp
-                        <div class="rounded-lg border border-gray-200 p-3 dark:border-white/10" wire:key="draft-item-{{ $item->id }}-{{ $item->updated_at?->getTimestamp() }}">
+                        <div @class(['rounded-lg border border-gray-200 p-3 dark:border-white/10', 'bg-gray-50 dark:bg-white/5' => $item->isDropped()]) wire:key="draft-item-{{ $item->id }}-{{ $item->updated_at?->getTimestamp() }}">
                             <div class="flex flex-wrap items-start justify-between gap-2">
                                 <div class="min-w-0">
-                                    <div class="font-medium">{{ $item->product?->name }}</div>
+                                    <div @class(['font-medium', 'text-gray-500 line-through' => $item->isDropped()])>{{ $item->product?->name }}</div>
                                     <div class="text-xs text-gray-500">
-                                        {{ $item->describePackages() }}
-                                        · {{ CartItem::formatAmount($item->totalQuantity(), $unit) }}
-                                        · {{ Money::format($item->total_price_cents) }}
-                                        @if ($item->packages_fixed)
-                                            · <span class="font-medium">Anzahl von Hand</span>
+                                        @if ($item->isDropped())
+                                            Gestrichen — wird nicht bestellt. Wer es bestellt hat, stimmt darüber ab.
+                                        @else
+                                            {{ $item->describePackages() }}
+                                            · {{ CartItem::formatAmount($item->totalQuantity(), $unit) }}
+                                            · {{ Money::format($item->total_price_cents) }}
+                                            @if ($item->packages_fixed)
+                                                · <span class="font-medium">Anzahl von Hand</span>
+                                            @endif
                                         @endif
                                     </div>
                                     <div class="mt-1 flex flex-wrap items-center gap-3">
-                                        <x-foodpecker.action :action="($this->editPackagesAction)(['item' => $item->id])" />
-                                        @if ($roundingOptions !== [])
+                                        @unless ($item->isDropped())
+                                            <x-foodpecker.action :action="($this->editPackagesAction)(['item' => $item->id])" />
+                                        @endunless
+                                        @if ($roundingOptions !== [] && ! $item->isDropped())
                                             <label class="flex items-center gap-1 text-xs text-gray-500">
                                                 Runden auf
                                                 {{-- 16px on phones: Safari would zoom into a smaller select. --}}
@@ -103,10 +116,14 @@
                                                 </select>
                                             </label>
                                         @endif
+                                        <x-foodpecker.action :action="($this->addShareAction)(['item' => $item->id])" />
+                                        <x-foodpecker.action :action="($this->dropItemAction)(['item' => $item->id])" />
                                     </div>
                                 </div>
 
-                                @if ($problem)
+                                @if ($item->isDropped())
+                                    <span class="rounded-full bg-gray-200 px-2 py-0.5 text-xs font-medium text-gray-600 dark:bg-white/10 dark:text-gray-300">gestrichen</span>
+                                @elseif ($problem)
                                     <span class="rounded-full bg-rose-500/10 px-2 py-0.5 text-xs font-medium text-rose-700 dark:text-rose-300">passt nicht</span>
                                 @elseif ($overhang > 0.001)
                                     <span class="rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">{{ CartItem::formatAmount($overhang, $unit) }} übrig</span>
@@ -119,30 +136,37 @@
                                 <div class="mt-1 whitespace-pre-line text-xs text-amber-700 dark:text-amber-300">{{ $item->notes }}</div>
                             @endif
 
-                            <div class="mt-3 grid gap-x-4 gap-y-2 sm:grid-cols-2 xl:grid-cols-3">
+                            <div @class(['mt-3 grid gap-x-4 gap-y-2 sm:grid-cols-2 xl:grid-cols-3', 'hidden' => $item->isDropped()])>
                                 @foreach ($allocations as $allocation)
                                     @php
                                         $wish = $wishes->get($item->product_id.'-'.$allocation->user_id);
-                                        $wishText = $wish ? 'will '.$wish->summary() : null;
+                                        $wishText = $wish ? 'will '.$wish->summary() : 'ohne Bestellung';
+                                        $setBy = match (true) {
+                                            ! $allocation->is_manual => null,
+                                            $allocation->isSelfAdjusted() => 'selbst angepasst',
+                                            default => 'von Hand',
+                                        };
                                     @endphp
                                     {{-- Allocations are saved anew on every change, so the key replaces inputs that still show typed values. --}}
                                     <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm" wire:key="allocation-{{ $allocation->id }}">
-                                        <span class="w-20 shrink-0 truncate" title="{{ $allocation->user?->fullName() }}">{{ $names->get((int) $allocation->user_id) }}</span>
+                                        <span class="w-20 shrink-0 truncate" title="{{ $allocation->user?->fullName() }}">{{ $names->get((int) $allocation->user_id) ?? $allocation->user?->first_name }}</span>
                                         <x-filament::input.wrapper :suffix="$unit" class="w-28 shrink-0">
                                             <x-filament::input
                                                 type="text"
                                                 inputmode="decimal"
                                                 :value="CartItem::toInputString((float) $allocation->quantity)"
                                                 wire:change="updateAllocation({{ $item->id }}, {{ $allocation->user_id }}, $event.target.value)"
-                                                :aria-label="'Menge für '.$names->get((int) $allocation->user_id)"
+                                                :aria-label="'Menge für '.($names->get((int) $allocation->user_id) ?? $allocation->user?->first_name)"
                                             />
                                         </x-filament::input.wrapper>
                                         <span class="min-w-0 text-xs text-gray-500 max-sm:basis-full max-sm:ps-22">
                                             {{ Money::format((int) $allocation->share_cents) }}
-                                            @if ($allocation->is_manual)
-                                                · von Hand
-                                                <button type="button" class="text-primary-600 hover:underline dark:text-primary-400" wire:click="resetAllocation({{ $item->id }}, {{ $allocation->user_id }})" title="Wieder automatisch verteilen">zurücksetzen</button>
-                                            @elseif ($wishText)
+                                            @if ($setBy)
+                                                · {{ $setBy }}{{ $wish ? '' : ', ohne Bestellung' }}
+                                                <button type="button" class="text-primary-600 hover:underline dark:text-primary-400" wire:click="resetAllocation({{ $item->id }}, {{ $allocation->user_id }})" title="{{ $wish ? 'Wieder automatisch verteilen' : 'Anteil entfernen' }}">{{ $wish ? 'zurücksetzen' : 'entfernen' }}</button>
+                                            @elseif ($item->isPortioned() && filled($allocation->package_counts))
+                                                · {{ $allocation->describePackages($item) }}, ungeöffnet
+                                            @else
                                                 · {{ $wishText }}
                                             @endif
                                         </span>

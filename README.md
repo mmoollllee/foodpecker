@@ -22,15 +22,16 @@ Der Name ist abgeleitet vom englischen *Woodpecker*, dem **[Eichelspecht](https:
 
 - **Multi-Tenancy** — Mehrere Gruppen nutzen eine Plattform, jede in ihrem eigenen Raum. Lieferanten und Produkte können optional zwischen Gruppen geteilt werden.
 - **Geteilte Lieferanten & Produkte** — Öffentliche Lieferanten und Produkte stehen allen Gruppen zur Verfügung. Echte Bestellpreise fließen als Richtwerte zurück in die Produktdaten; die von den Lieferanten bestätigten Preise übernimmt der Lead nach der Bestellung mit einem Klick ins Sortiment.
-- **Flexible Verpackungslogik** — Gebindegrößen lassen sich kombinieren (17 kg = 10 + 5 + 1 + 1 kg); Produkte werden in Portionen abgewogen oder in ganzen Packungen ausgegeben.
+- **Flexible Verpackungslogik** — Gebindegrößen lassen sich kombinieren (17 kg = 10 + 5 + 1 + 1 kg); Produkte werden in Portionen abgewogen oder in ganzen Packungen ausgegeben. Sondergrößen, die eine Gruppe mit einem Lieferanten abgesprochen hat (z. B. „2,5 kg abgepackt“), hinterlegt sie als eigene Gebinde — nur sie sieht und bestellt diese.
 - **Kollaborative Bestellrunden** — Moderatoren starten Runden mit Zeitplan (Einkauf → Anpassung → Bestätigung → Zahlung → Bestellung → Lieferung → Abholung), alle Mitglieder machen mit. Pro Gruppe läuft immer eine Runde; das Dashboard zeigt zuerst, was für dich ansteht, und dann diese Runde.
-- **Einkaufen wie im Shop** — Das Sortiment lässt sich durchstöbern und filtern. Pro Artikel entweder eine exakte Menge oder eine flexible Spanne („zwischen 1 und 3 kg"); der voraussichtliche Preis steht schon beim Eintippen da.
-- **Anpassung mit wenig Klicks** — Der Bestellvorschlag entsteht automatisch. Pro Lieferant: Anfrage mit einem Klick öffnen, nachfassen, Preise, nicht lieferbare Gebinde und Versand eintragen — der Vorschlag rechnet sich neu. Mengen pro Person lassen sich von Hand runden.
-- **Konsens-basierte Bestellung** — Alle, die ein Produkt bestellt haben, stimmen pro Position mit Daumen hoch/runter ab — oder stimmen allem auf einmal zu. Jeder Vorschlag ist eine Tabelle mit einer Spalte pro Person; neue Versionen und Gegenvorschläge zeigen, was sich gegenüber dem Original geändert hat. Nur einstimmig bestätigte Bestellungen können gewählt werden; scheitern mehrere Vorschläge an einzelnen Personen, kann der Lead sie als letzten Ausweg in einer neuen Version ausschließen.
+- **Einkaufen wie im Shop** — Das Sortiment lässt sich durchstöbern und filtern. Pro Artikel entweder eine exakte Menge oder eine flexible Spanne („zwischen 1 und 3 kg"); der voraussichtliche Preis steht schon beim Eintippen da. Auf Wunsch passt die Runde exakte Mengen um bis zu ±X % an, damit Gebinde aufgehen („Mengen werden angepasst ±20 %“) — außer man will „genau diese Menge“. Wer eine Menge bestellt, die sich genau aus Gebinden zusammensetzen lässt (25 kg = ein Sack, 30 kg = Sack + 5-kg-Beutel), bekommt sie ganz und ungeöffnet und zahlt genau deren Preis.
+- **Anpassung mit wenig Klicks** — Der Bestellvorschlag entsteht automatisch. Pro Lieferant: Anfrage mit einem Klick öffnen, nachfassen, Preise, nicht lieferbare Gebinde, Versand und Gutschriften (z. B. Pfand) eintragen — der Vorschlag rechnet sich neu. Mengen pro Person lassen sich von Hand runden, Reste eines Gebindes auch Personen geben, die das Produkt nicht bestellt haben, und Produkte, deren Gebinde niemand füllt, dauerhaft streichen. Alle anderen können ihre eigene Menge ändern, solange die Gebinde dadurch besser aufgehen.
+- **Konsens-basierte Bestellung** — Alle, die ein Produkt bestellt haben, stimmen pro Position mit Daumen hoch/runter ab — oder stimmen allem auf einmal zu. Jeder Vorschlag ist eine Tabelle mit einer Spalte pro Person; neue Versionen und Gegenvorschläge zeigen, was sich gegenüber dem Original geändert hat. Eine Zustimmung gilt für jeden Vorschlag, der einem dieselbe Menge zum selben oder günstigeren Preis gibt — neu abstimmen muss nur, wessen Anteil sich geändert hat. Nur einstimmig bestätigte Bestellungen können gewählt werden; scheitern mehrere Vorschläge an einzelnen Personen, kann der Lead sie als letzten Ausweg in einer neuen Version ausschließen.
 - **Manuelle, editierbare Benachrichtigungen** — Das System erzeugt einen Änderungs-Entwurf, den der Lead direkt im Phasenwechsel anpassen und verschicken kann. Kein E-Mail-Spam.
-- **Mails an Lieferanten** — Preisanfrage, Erinnerung und Bestellung werden aus der Runde vorformuliert, mit Artikelnummern; der Lead schickt sie aus seinem eigenen Mailprogramm und hakt pro Lieferant „bestellt“ und „angekommen“ ab.
-- **Bezahlen per Überweisung** — Hat der Lead seine Bankverbindung hinterlegt, sieht jeder Empfänger, IBAN, Betrag und Verwendungszweck zum Kopieren in die Banking-App.
-- **Packliste** — Für die Ausgabe eine druckbare Liste pro Person in der Reihenfolge der Abholtermine, dazu pro Produkt die Aufteilung der Gebinde.
+- **Mails an Lieferanten** — Preisanfrage, Erinnerung und Bestellung werden aus der Runde vorformuliert, mit Artikelnummern, der Kundennummer der Gruppe und der Lieferadresse — oder der Frage nach dem Abholtermin, wenn die Gruppe selbst abholt; der Lead schickt sie aus seinem eigenen Mailprogramm und hakt pro Lieferant „bestellt“ und „angekommen“ ab. Bestellt werden kann schon, bevor alle bezahlt haben.
+- **Bezahlen per Überweisung oder PayPal** — Hat der Lead seine Bankverbindung hinterlegt, sieht jeder Empfänger, IBAN, Betrag und Verwendungszweck zum Kopieren in die Banking-App; mit PayPal.Me zahlt man per Klick. Der Lead hakt auch Teilbeträge ab, der Rest bleibt offen.
+- **Lieferdifferenzen** — Fehlt etwas oder kam das Falsche, trägt der Lead ein, was angekommen ist. Foodpecker verteilt die Fehlmenge und rechnet aus, wer wie viel zurückbekommt — wer noch nicht bezahlt hat, zahlt einfach weniger.
+- **Packliste** — Für die Ausgabe eine druckbare Liste pro Person in der Reihenfolge der Abholtermine, dazu pro Produkt die Aufteilung der Gebinde — mit dem, was tatsächlich ankam.
 - **Auch auf dem Handy** — Warenkorb, Abstimmung und Zahlung passen aufs Smartphone, der Abholort öffnet die Karten-App, und Foodpecker lässt sich mit eigenem Icon zum Home-Bildschirm hinzufügen.
 - **Lead-Übergabe mit Zustimmung** — Der Lead kann die Runde abgeben, sobald die neue Person zustimmt; die Aufwandsentschädigung wandert mit.
 - **Mitglieder & Profile** — Einladungen gehen an mehrere Adressen auf einmal (durch Komma getrennt). Bei der Registrierung gibt jede Person Handynummer, Wohnort und die Größe ihres Haushalts an; im Profil kommt ein Foto dazu. Die Mitglieder einer Gruppe sehen gegenseitig ihre Kontaktdaten.
@@ -86,6 +87,11 @@ Dev-Modus mit den Demo-Credentials vorausgefüllt:
 > **E-Mail:** `marie@foodpecker.test`
 > **Passwort:** `password`
 
+Dazu kommt die **Lebensmittelkoop Alb** mit ihren echten Bestellungen Nr. 4–6
+(Juli 2024 bis Mai 2025), einmal komplett durch die App gespielt — Login
+`janos@koop-alb.test` (Lead), alle Mitglieder `<vorname>@koop-alb.test`,
+Passwort `password`. Einzeln: `php artisan db:seed --class=KoopAlbSeeder`.
+
 Mails (z. B. Einladungen) gehen im Dev-Modus in `storage/logs/laravel.log`.
 
 ### Tests
@@ -129,21 +135,28 @@ Demo-Daten werden auf Servern nicht angelegt. Details: `ARCHITECTURE.md` §18.
 1. Auf dem Server registrieren und eine Gruppe gründen (du wirst Owner).
 2. Unter „Lieferanten“ und „Produkte“ das Sortiment anlegen — pro Produkt, ob
    es in Portionen oder ganzen Packungen verteilt wird, und pro Gebindegröße
-   Preis in Euro und gern die Artikelnummer.
-3. „Bestellrunden → Neue Runde starten“: Titel, Aufwandsentschädigung, Zeitplan
-   und Abholort eintragen, dann „Bestellrunde starten“. Abholtermine kommen
-   später dazu, sobald der Liefertermin absehbar ist.
+   Preis in Euro und gern die Artikelnummer. Auf der Seite eines Lieferanten
+   unter „Kundennummer & Abholung“ die eigene Kundennummer eintragen und ob
+   ihr die Ware dort selbst abholt; abgesprochene Sondergrößen auf der
+   Produktseite unter „Eigene Gebinde“.
+3. „Bestellrunden → Neue Runde starten“: Titel, Aufwandsentschädigung, ob
+   Mengen für volle Gebinde angepasst werden dürfen (z. B. 20 %), Zeitplan und
+   Abholort (ggf. eine abweichende Lieferadresse) eintragen, dann
+   „Bestellrunde starten“. Abholtermine kommen später dazu, sobald der
+   Liefertermin absehbar ist.
 4. Unter „Mitglieder & Einladungen“ einladen — mehrere Adressen durch Komma
    getrennt. Kommt keine Mail an, „Link kopieren“ und per Messenger schicken.
 5. Alle füllen „Mein Warenkorb“. Danach „Weiter zu: Anpassung“ — der
    Bestellvorschlag entsteht von selbst. Pro Lieferant „Anfrage öffnen“, die
-   Antwort eintragen („Rückmeldung speichern“), Mengen bei Bedarf runden und
-   oben rechts „Zur Abstimmung stellen“.
+   Antwort eintragen („Rückmeldung speichern“), Mengen bei Bedarf runden,
+   Reste verteilen oder Produkte streichen — die anderen können derweil
+   selbst Gebinde auffüllen — und oben rechts „Zur Abstimmung stellen“.
 6. Stimmen alle Betroffenen zu, „Als finale Bestellung wählen“ (startet die
-   Zahlung — mit der IBAN im Profil unter „Bankverbindung“ sehen alle, wohin
-   sie überweisen), Zahlungen abhaken, pro Lieferant bestellen und abhaken,
-   Abholtermine festlegen, Lieferungen abhaken, mit der Packliste ausgeben,
-   Abholung abhaken.
+   Zahlung — mit der IBAN oder PayPal.Me im Profil unter „Bankverbindung“
+   sehen alle, wohin sie zahlen), pro Lieferant bestellen und abhaken —
+   Zahlungen, auch Teilbeträge, lassen sich parallel abhaken —, Abholtermine
+   festlegen, Lieferungen abhaken, Lieferdifferenzen eintragen, mit der
+   Packliste ausgeben, Abholung abhaken.
 
 ## Mitmachen
 

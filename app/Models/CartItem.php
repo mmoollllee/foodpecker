@@ -23,6 +23,8 @@ class CartItem extends Model
         'exact_quantity',
         'min_quantity',
         'max_quantity',
+        'exact_only',
+        'whole_packages',
         'notes',
     ];
 
@@ -33,6 +35,8 @@ class CartItem extends Model
             'exact_quantity' => 'decimal:3',
             'min_quantity' => 'decimal:3',
             'max_quantity' => 'decimal:3',
+            'exact_only' => 'boolean',
+            'whole_packages' => 'boolean',
         ];
     }
 
@@ -70,12 +74,27 @@ class CartItem extends Model
             : $this->max_quantity);
     }
 
+    /**
+     * Whole packages of a product that is otherwise weighed out: the
+     * person gets them unopened (`WholePackageWish` knows which).
+     */
+    public function wantsWholePackages(): bool
+    {
+        return $this->quantity_mode === QuantityMode::Exact
+            && $this->whole_packages
+            && $this->product?->isPortioned() === true;
+    }
+
     public function summary(): string
     {
         $unit = $this->product?->unitLabel() ?? '';
 
         if ($this->quantity_mode === QuantityMode::Exact) {
-            return static::formatAmount((float) $this->exact_quantity, $unit);
+            return static::formatAmount((float) $this->exact_quantity, $unit).match (true) {
+                $this->wantsWholePackages() => ' · ganz',
+                $this->exact_only => ' · genau',
+                default => '',
+            };
         }
 
         return static::formatQuantity((float) $this->min_quantity).'–'.static::formatAmount((float) $this->max_quantity, $unit);

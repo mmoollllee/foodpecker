@@ -21,6 +21,8 @@
     </x-slot>
 
     <x-slot name="details">
+        @include('filament.rounds.partials.open-payment-notice', ['round' => $round])
         @include('filament.rounds.partials.pickups', ['round' => $round])
+        @include('filament.rounds.partials.delivery-corrections', ['round' => $round])
     </x-slot>
 </x-foodpecker.phase-panel>

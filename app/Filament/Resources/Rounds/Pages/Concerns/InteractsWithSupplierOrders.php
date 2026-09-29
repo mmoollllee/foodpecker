@@ -59,7 +59,10 @@ trait InteractsWithSupplierOrders
     public function toggleSupplierDeliveredAction(): Action
     {
         return Action::make('toggleSupplierDelivered')
-            ->label(fn (array $arguments): string => $this->shownAsDelivered($arguments) ? 'Doch nicht angekommen' : 'Angekommen')
+            ->label(fn (array $arguments): string => match (true) {
+                $this->shownAsDelivered($arguments) => $this->picksUpAt($arguments) ? 'Doch nicht abgeholt' : 'Doch nicht angekommen',
+                default => $this->picksUpAt($arguments) ? 'Abgeholt' : 'Angekommen',
+            })
             ->icon(fn (array $arguments) => $this->shownAsDelivered($arguments) ? Heroicon::OutlinedArrowUturnLeft : Heroicon::OutlinedTruck)
             ->color(fn (array $arguments): string => $this->shownAsDelivered($arguments) ? 'gray' : 'success')
             ->size('xs')
@@ -95,6 +98,16 @@ trait InteractsWithSupplierOrders
     protected function shownAsDelivered(array $arguments): bool
     {
         return (bool) ($arguments['delivered'] ?? $this->supplierOrderFromArguments($arguments)?->isDelivered());
+    }
+
+    /**
+     * Whether the group picks the goods up at this supplier.
+     *
+     * @param  array<string, mixed>  $arguments
+     */
+    public function picksUpAt(array $arguments): bool
+    {
+        return (bool) $this->orderSupplierFromArguments($arguments)?->accountFor($this->getRound()->group)?->self_pickup;
     }
 
     /**

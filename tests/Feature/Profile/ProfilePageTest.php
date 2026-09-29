@@ -172,3 +172,28 @@ it('shows photo, nickname, mobile number, location and household size in the mem
         ->assertSee('2 Haushalte mit zusammen 5 Personen.')
         ->assertSee('data:image/svg+xml;base64,', escape: false);
 });
+
+it('keeps the PayPal.Me name, also from a pasted link', function () {
+    $this->actingAs($this->me);
+    Filament::setCurrentPanel('global');
+
+    Livewire::test(EditProfile::class)
+        ->fillForm(['paypal_me' => 'https://www.paypal.me/PaulaTeil/10EUR'])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($this->me->fresh()->paypal_me)->toBe('PaulaTeil')
+        ->and($this->me->fresh()->payPalUrl(1545))->toBe('https://paypal.me/PaulaTeil/15.45EUR');
+});
+
+it('refuses a PayPal.Me name with other characters than letters and digits', function () {
+    $this->actingAs($this->me);
+    Filament::setCurrentPanel('global');
+
+    Livewire::test(EditProfile::class)
+        ->fillForm(['paypal_me' => 'paula teil!'])
+        ->call('save')
+        ->assertHasFormErrors(['paypal_me']);
+
+    expect($this->me->fresh()->paypal_me)->toBeNull();
+});

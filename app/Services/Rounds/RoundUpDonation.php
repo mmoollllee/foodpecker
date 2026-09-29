@@ -25,6 +25,13 @@ class RoundUpDonation
     public const CUSTOM = 'custom';
 
     /**
+     * Payments come in from the payment phase until the goods are picked up.
+     *
+     * @var array<int, RoundPhase>
+     */
+    public const PHASES = [RoundPhase::Payment, RoundPhase::Ordering, RoundPhase::Delivery, RoundPhase::Pickup];
+
+    /**
      * Donation in cents for each rounding option of this payment.
      *
      * @return array<string, int>
@@ -47,7 +54,7 @@ class RoundUpDonation
     {
         $this->ensure($payment->user_id === $user->id, 'Du kannst nur deinen eigenen Anteil aufrunden.');
         $this->ensure($payment->status === PaymentStatus::Pending, 'Dein Anteil ist schon bezahlt — die Spende lässt sich nicht mehr ändern.');
-        $this->ensure($payment->round->phase === RoundPhase::Payment, 'Aufrunden geht nur in der Zahlungsphase.');
+        $this->ensure(in_array($payment->round->phase, self::PHASES, true), 'Aufrunden geht nur, solange bezahlt wird.');
 
         $amount = (int) $payment->amount_cents;
 

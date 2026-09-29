@@ -11,8 +11,9 @@ use App\Services\Distribution\PackageOption;
 use Illuminate\Support\Collection;
 
 /**
- * The prices a round calculates with: the catalog's list prices, replaced
- * by what the suppliers confirmed for this round.
+ * The prices a round calculates with: the catalog's list prices — and those
+ * of the sizes the round's group arranged with a supplier — replaced by
+ * what the suppliers confirmed for this round.
  */
 class RoundPriceBook
 {
@@ -23,6 +24,7 @@ class RoundPriceBook
     private function __construct(
         private Collection $confirmed,
         private Collection $suppliers,
+        private ?int $groupId = null,
     ) {}
 
     public static function for(Round $round): self
@@ -30,6 +32,7 @@ class RoundPriceBook
         return new self(
             $round->packagePrices()->get()->keyBy('price_tier_id'),
             $round->roundSuppliers()->get()->keyBy('supplier_id'),
+            $round->group_id,
         );
     }
 
@@ -41,7 +44,7 @@ class RoundPriceBook
      */
     public function optionsFor(Product $product, bool $listPrices = false): array
     {
-        return $product->priceTiers
+        return $product->tiersFor($this->groupId)
             ->map(function (PriceTier $tier) use ($listPrices): PackageOption {
                 $confirmed = $listPrices ? null : $this->confirmed->get($tier->id);
 
@@ -71,5 +74,27 @@ class RoundPriceBook
         }
 
         return $shipping;
+    }
+
+    /**
+     * Credits per supplier, e.g. for returned deposit buckets — only where
+     * a supplier credits something.
+     *
+     * @param  array<int, int>  $supplierIds
+     * @return array<int, int> supplier id => cents
+     */
+    public function creditFor(array $supplierIds): array
+    {
+        $credits = [];
+
+        foreach (array_unique($supplierIds) as $supplierId) {
+            $cents = (int) $this->suppliers->get($supplierId)?->credit_cents;
+
+            if ($cents > 0) {
+                $credits[$supplierId] = $cents;
+            }
+        }
+
+        return $credits;
     }
 }

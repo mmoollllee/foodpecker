@@ -14,11 +14,13 @@ use App\Models\Group;
 use App\Models\GroupInvitation;
 use App\Models\Note;
 use App\Models\PriceObservation;
+use App\Models\PriceTier;
 use App\Models\Product;
 use App\Models\Round;
 use App\Models\Supplier;
 use App\Models\User;
 use App\Services\Groups\GroupDissolution;
+use App\Services\Groups\GroupPackages;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Mail;
@@ -307,4 +309,22 @@ it('previews which catalog entries go away and which stay', function () {
             '1 Produkt und 1 Lieferant, die nur eure Gruppe nutzt',
             '1 Produkt und 1 Lieferant, die ihr geteilt habt',
         ]);
+});
+
+it('takes the sizes the group arranged for itself along, and what it paid for them', function () {
+    $shared = productWithTier($this->otherGroup, packageAmount: 25);
+    $shared->update(['visibility' => Visibility::Public]);
+    $shared->supplier->update(['visibility' => Visibility::Public]);
+    app(GroupPackages::class)->save($shared, $this->group, $this->owner, [['label' => '2,5 kg abgepackt', 'package_amount' => 2.5, 'price_cents' => 700]]);
+    $bags = PriceTier::where('group_id', $this->group->id)->sole();
+    $sack = $shared->priceTiers->first();
+    $observe = fn (PriceTier $tier, Group $group) => PriceObservation::create(['product_id' => $shared->id, 'price_tier_id' => $tier->id, 'group_id' => $group->id, 'observed_price_cents' => $tier->price_cents, 'package_amount' => $tier->package_amount, 'observed_on' => now()]);
+    $observe($bags, $this->group);
+    $observe($sack, $this->group);
+
+    app(GroupDissolution::class)->dissolve($this->group, $this->owner);
+
+    expect($bags->fresh())->toBeNull()
+        ->and($sack->fresh())->not->toBeNull()
+        ->and(PriceObservation::where('product_id', $shared->id)->pluck('package_amount')->map(fn ($amount): float => (float) $amount)->all())->toBe([25.0]);
 });

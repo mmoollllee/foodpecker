@@ -1,10 +1,12 @@
 <?php
 
 use App\Enums\RoundPhase;
+use App\Enums\Visibility;
 use App\Models\Group;
 use App\Models\PriceTier;
 use App\Models\Round;
 use App\Models\RoundPackagePrice;
+use App\Services\Groups\GroupPackages;
 use App\Services\Rounds\CatalogPrices;
 use Illuminate\Validation\ValidationException;
 
@@ -65,4 +67,18 @@ it('waits with the catalog until the final order stands', function () {
         ->toThrow(ValidationException::class, 'sobald die finale Bestellung steht');
 
     expect($tier->fresh()->price_cents)->toBe(3000);
+});
+
+it('takes the confirmed price of a size the group arranged itself over, also on a product another group looks after', function () {
+    $product = productWithTier(Group::factory()->create(), priceCents: 3000);
+    $product->update(['visibility' => Visibility::Public]);
+    $product->supplier->update(['visibility' => Visibility::Public]);
+    app(GroupPackages::class)->save($product, $this->group, $this->lead, [['label' => '2,5 kg abgepackt', 'package_amount' => 2.5, 'price_cents' => 900]]);
+    $own = PriceTier::where('group_id', $this->group->id)->sole();
+    confirmPrice($this->round, $own, 850);
+    confirmPrice($this->round, $product->priceTiers->first(), 2800);
+
+    expect($this->prices->adopt($this->round, $this->lead))->toBe(1)
+        ->and($own->fresh()->price_cents)->toBe(850)
+        ->and($product->priceTiers->first()->fresh()->price_cents)->toBe(3000);
 });

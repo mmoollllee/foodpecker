@@ -6,18 +6,20 @@
     /** @var \App\Enums\RoundPhase $phase */
     $chosen = $round->proposals->firstWhere('id', $round->chosen_proposal_id);
     $itemsBySupplier = $chosen
-        ? $chosen->items->loadMissing(['product.supplier', 'packages'])->groupBy(fn ($item) => $item->product?->supplier_id)
+        ? $chosen->items->reject(fn ($item) => $item->isDropped())->loadMissing(['product.supplier', 'packages'])->groupBy(fn ($item) => $item->product?->supplier_id)
         : collect();
 @endphp
 
 <x-foodpecker.phase-panel :round="$round" :phase="$phase">
-    Alle haben bezahlt — jetzt bestellt der Lead bei den Lieferanten und hakt pro Lieferant ab, was raus ist. Die Mail an jeden Lieferanten ist vorformuliert.
+    Jetzt bestellt der Lead bei den Lieferanten und hakt pro Lieferant ab, was raus ist. Die Mail an jeden Lieferanten ist vorformuliert. Offene Zahlungen lassen sich weiter abhaken.
 
     <x-slot name="actions">
         <x-foodpecker.action :action="$this->adoptCatalogPricesAction" />
     </x-slot>
 
     <x-slot name="details">
+        @include('filament.rounds.partials.open-payment-notice', ['round' => $round])
+
         @if ($itemsBySupplier->isEmpty())
             <p class="mt-4 text-sm text-gray-500">Was bestellt wird, steht fest, sobald ein Vorschlag als finale Bestellung gewählt ist.</p>
         @else
@@ -72,6 +74,13 @@
                                         <td class="whitespace-nowrap py-1 ps-3 text-end tabular-nums">{{ Money::format($shipping) }}</td>
                                     </tr>
                                 @endif
+                                @if ($credit = $chosen->creditCentsFor((int) $supplierId))
+                                    <tr class="text-xs font-normal text-gray-500">
+                                        <td class="py-1 pe-3 max-sm:hidden" colspan="2">Gutschrift</td>
+                                        <td class="py-1 pe-3 sm:hidden">Gutschrift</td>
+                                        <td class="whitespace-nowrap py-1 ps-3 text-end tabular-nums">− {{ Money::format($credit) }}</td>
+                                    </tr>
+                                @endif
                                 <tr>
                                     <td class="py-1.5 pe-3 max-sm:hidden" colspan="2">Summe Ware</td>
                                     <td class="py-1.5 pe-3 sm:hidden">Summe Ware</td>
@@ -83,5 +92,7 @@
                 @endforeach
             </div>
         @endif
+
+        @include('filament.rounds.partials.delivery-corrections', ['round' => $round])
     </x-slot>
 </x-foodpecker.phase-panel>

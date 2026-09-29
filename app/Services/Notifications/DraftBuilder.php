@@ -108,7 +108,7 @@ class DraftBuilder
 
     /**
      * Confirmed prices that differ from the list, packages that can't be
-     * delivered and shipping per supplier.
+     * delivered, shipping and credits per supplier.
      *
      * @return array<int, string>
      */
@@ -143,6 +143,10 @@ class DraftBuilder
 
         foreach ($round->roundSuppliers()->with('supplier')->whereNotNull('shipping_cents')->get() as $record) {
             $lines[] = '- Versand '.$record->supplier?->name.': '.Money::format((int) $record->shipping_cents);
+        }
+
+        foreach ($round->roundSuppliers()->with('supplier')->where('credit_cents', '>', 0)->get() as $record) {
+            $lines[] = '- Gutschrift '.$record->supplier?->name.': −'.Money::format((int) $record->credit_cents).($record->credit_note ? ' ('.$record->credit_note.')' : '');
         }
 
         return $lines;

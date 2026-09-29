@@ -14,5 +14,6 @@ class ProposalTotals
         public readonly int $platformFeeCents,
         public readonly int $grandTotalCents,
         public readonly array $perParticipant,
+        public readonly int $creditCents = 0,
     ) {}
 }

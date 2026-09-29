@@ -13,6 +13,7 @@ use App\Services\Proposals\ProposalBuilder;
 use App\Services\Proposals\ProposalWorkflow;
 use App\Services\Rounds\ConsensusChecker;
 use App\Services\Rounds\PhaseTransitioner;
+use App\Services\Rounds\SupplierFeedback;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -163,4 +164,70 @@ it('does not let the round enter the payment phase without a unanimous choice', 
     $transitioner->transition($this->round->fresh(), RoundPhase::Payment, $this->lead);
 
     expect($this->round->fresh()->phase)->toBe(RoundPhase::Payment);
+});
+
+it('counts an approval for a new version that gives the person the same share', function () {
+    approveAll($this->proposal, $this->workflow);
+    $builder = app(ProposalBuilder::class);
+    $version = $builder->createNewVersion($this->proposal, $this->lead);
+    $builder->setAllocation($version->items()->where('product_id', $this->mustard->id)->firstOrFail(), $this->cleo->id, 3);
+    $this->workflow->publish($version->fresh(), $this->lead);
+
+    $consensus = app(ConsensusChecker::class)->evaluate($version->fresh());
+    $riceItem = $version->items()->where('product_id', $this->rice->id)->firstOrFail();
+
+    expect($consensus->pendingUserIds())->toBe([$this->cleo->id])
+        ->and($consensus->forItem($riceItem->id)->carriedOverFrom)->toBe([$this->anna->id => $this->proposal->id, $this->ben->id => $this->proposal->id]);
+});
+
+it('asks again when the same share got more expensive', function () {
+    approveAll($this->proposal, $this->workflow);
+    $this->round->update(['phase' => RoundPhase::Negotiating]);
+    app(SupplierFeedback::class)->record($this->round, $this->rice->supplier, ['prices' => [$this->rice->priceTiers->first()->id => 3500]], $this->lead);
+    $version = app(ProposalBuilder::class)->createNewVersion($this->proposal, $this->lead);
+    $this->workflow->publish($version->fresh(), $this->lead);
+
+    $consensus = app(ConsensusChecker::class)->evaluate($version->fresh());
+
+    expect($consensus->pendingUserIds())->toEqualCanonicalizing([$this->anna->id, $this->ben->id]);
+});
+
+it('lets the latest vote on the same share count in every proposal', function () {
+    approveAll($this->proposal, $this->workflow);
+    $counter = app(ProposalBuilder::class)->createNewVersion($this->proposal, $this->ben);
+    $this->workflow->publish($counter->fresh(), $this->ben);
+    $this->travel(1)->minutes();
+    $this->workflow->vote($counter->items()->where('product_id', $this->rice->id)->firstOrFail(), $this->anna, VoteValue::Down, 'Doch lieber weniger Reis');
+    $third = app(ProposalBuilder::class)->createNewVersion($this->proposal, $this->lead);
+    $this->workflow->publish($third->fresh(), $this->lead);
+
+    $consensus = app(ConsensusChecker::class)->evaluate($third->fresh());
+
+    expect($consensus->rejections())->toBe([$this->anna->id => [$third->items()->where('product_id', $this->rice->id)->value('id') => 'Doch lieber weniger Reis']]);
+});
+
+it('carries an approval over to a proposal that was published before', function () {
+    $counter = app(ProposalBuilder::class)->createNewVersion($this->proposal, $this->ben);
+    $this->workflow->publish($counter->fresh(), $this->ben);
+    approveAll($counter->fresh(), $this->workflow);
+
+    expect(app(ConsensusChecker::class)->evaluate($this->proposal->fresh())->isUnanimous())->toBeTrue();
+});
+
+it('asks again when a share that came in whole packages is weighed out now', function () {
+    CartItem::factory()->for($this->round)->exact(10)->create([
+        'user_id' => $this->cleo->id, 'product_id' => $this->rice->id, 'whole_packages' => true,
+    ]);
+    $builder = app(ProposalBuilder::class);
+    $whole = $builder->createFromCarts($this->round, $this->lead, ['title' => 'Mit ganzem Sack']);
+    $this->workflow->publish($whole->fresh(), $this->lead);
+    approveAll($whole->fresh(), $this->workflow);
+
+    $version = $builder->createNewVersion($whole->fresh(), $this->lead);
+    $riceItem = $builder->setAllocation($version->items()->where('product_id', $this->rice->id)->firstOrFail(), $this->cleo->id, 10);
+    $this->workflow->publish($version->fresh(), $this->lead);
+    $cleo = $riceItem->allocations->firstWhere('user_id', $this->cleo->id);
+
+    expect([(float) $cleo->quantity, $cleo->share_cents, $cleo->package_counts])->toBe([10.0, 3000, null])
+        ->and(app(ConsensusChecker::class)->evaluate($version->fresh())->pendingUserIds())->toBe([$this->cleo->id]);
 });

@@ -97,6 +97,15 @@ class RoundForm
                 ->rows(3)
                 ->maxLength(2000)
                 ->columnSpanFull(),
+            TextInput::make('quantity_tolerance_percent')
+                ->label('Mengen anpassen, damit Gebinde aufgehen')
+                ->integer()
+                ->minValue(0)
+                ->maxValue(50)
+                ->default(0)
+                ->suffix('%')
+                ->required()
+                ->helperText('Um so viel Prozent dürfen exakte Wünsche nach oben oder unten wandern, wenn sonst ein Gebinde nicht aufgeht — z. B. 20. Bei 0 bleibt jede exakte Menge genau so.'),
         ];
     }
 
@@ -169,6 +178,12 @@ class RoundForm
                 ->rows(2)
                 ->placeholder("Straße, Hausnummer, PLZ Ort\nHinweis (z. B. Klingelschild, Tor-Code)")
                 ->helperText('Wo holen die Teilnehmer ihre Ware ab? Adresse und ggf. Hinweise zum Hineinkommen.')
+                ->columnSpanFull(),
+            Textarea::make('delivery_address')
+                ->label('Lieferadresse (optional)')
+                ->rows(2)
+                ->placeholder("Name\nStraße, Hausnummer, PLZ Ort")
+                ->helperText('Nur, wenn die Lieferanten woanders hin liefern als zum Abholort — sonst steht der Abholort in der Bestellung.')
                 ->columnSpanFull(),
             TextInput::make('max_participants')
                 ->label('Maximale Teilnehmerzahl (optional)')

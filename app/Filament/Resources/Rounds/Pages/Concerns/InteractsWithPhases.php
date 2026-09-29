@@ -14,6 +14,7 @@ use App\Models\ProposalItem;
 use App\Models\Round;
 use App\Models\RoundSupplier;
 use App\Models\Supplier;
+use App\Services\Money\Money;
 use App\Services\Notifications\DraftBuilder;
 use App\Services\Notifications\DraftSender;
 use App\Services\Proposals\ProposalWorkflow;
@@ -250,7 +251,7 @@ trait InteractsWithPhases
     {
         $round = $this->getRound();
 
-        return match (true) {
+        $hints = match (true) {
             $round->phase === RoundPhase::Negotiating && $phase === RoundPhase::Finalizing => $this->adjustmentHints(),
             $round->phase === RoundPhase::Ordering && $phase === RoundPhase::Delivery => app(SupplierOrders::class)->notOrdered($round)
                 ->map(fn (Supplier $supplier): string => "Bei „{$supplier->name}“ ist noch nicht abgehakt, dass bestellt ist.")
@@ -260,6 +261,19 @@ trait InteractsWithPhases
                 ->all(),
             default => [],
         };
+
+        // Money still coming in doesn't hold the round up, but the lead should know.
+        if ($round->phase->order() >= RoundPhase::Payment->order() && ($open = app(PhaseTransitioner::class)->openPayments($round)) !== []) {
+            $hints[] = 'Noch offene Zahlungen: '.implode(', ', $open).'.';
+        }
+
+        $refunds = $round->payments->filter(fn ($payment): bool => $payment->refundOwedCents() > 0);
+
+        if ($phase === RoundPhase::Completed && $refunds->isNotEmpty()) {
+            $hints[] = 'Noch zurückzuzahlen: '.$refunds->map(fn ($payment): string => ($payment->user?->fullName() ?? '—').' '.Money::format($payment->refundOwedCents()))->implode(', ').'.';
+        }
+
+        return $hints;
     }
 
     /**

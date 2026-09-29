@@ -27,9 +27,12 @@
     $costRows = [
         'Waren' => [$totals->goodsCents, fn ($share) => $share->goodsCents],
         'Versand (anteilig pro Lieferant)' => [$totals->shippingCents, fn ($share) => $share->shippingShareCents],
+        ...($totals->creditCents > 0 ? ['Gutschrift (anteilig pro Lieferant)' => [-$totals->creditCents, fn ($share) => -$share->creditShareCents]] : []),
         'Aufwandsentschädigung Lead ('.$percent($round->lead_fee_percent).')' => [$totals->leadFeeCents, fn ($share) => $share->leadFeeCents],
         'Vereinsbeitrag ('.$percent($round->platform_fee_percent).')' => [$totals->platformFeeCents, fn ($share) => $share->platformFeeCents],
     ];
+    $proposalTitles = $round->proposals->pluck('title', 'id');
+    $adjustable = $proposal->isDraft() && $round->phase === \App\Enums\RoundPhase::Negotiating;
 
     // Phones show cards where nothing sticks.
     $stickyCell = 'sticky left-0 z-10 max-sm:static sm:bg-white sm:dark:bg-gray-900';
@@ -106,8 +109,8 @@
                         @endphp
                         <tr class="align-top max-sm:flex max-sm:flex-wrap max-sm:gap-x-3 max-sm:gap-y-2 max-sm:py-3">
                             <td class="{{ $stickyCell }} pe-4 max-sm:min-w-0 max-sm:flex-1 max-sm:pe-0 sm:py-2">
-                                <div class="font-medium">{{ $item->product?->name }}</div>
-                                <div class="text-xs text-gray-500">{{ $item->describePackages() }}</div>
+                                <div @class(['font-medium', 'text-gray-500 line-through' => $item->isDropped()])>{{ $item->product?->name }}</div>
+                                <div class="text-xs text-gray-500">{{ $item->isDropped() ? 'gestrichen — wird nicht bestellt' : $item->describePackages() }}</div>
                                 @if ($item->notes)
                                     <div class="mt-1 whitespace-pre-line text-xs text-amber-700 dark:text-amber-300">⚠️ {{ $item->notes }}</div>
                                 @elseif ($leftover > 0.001)
@@ -140,9 +143,11 @@
                                     };
                                     $vote = $item->votes->firstWhere('user_id', $userId);
                                     $name = $participant->user?->first_name;
+                                    $carriedFrom = $itemConsensus?->carriedOverFrom[$userId] ?? null;
+                                    $carried = $carriedFrom !== null ? ' (gleiche Menge wie in „'.($proposalTitles->get($carriedFrom) ?? 'anderem Vorschlag').'“)' : '';
                                     $tooltip = match ($symbol) {
-                                        '👍' => $name.' stimmt zu',
-                                        '👎' => $name.': „'.($vote?->reason ?? '—').'“',
+                                        '👍' => $name.' stimmt zu'.$carried,
+                                        '👎' => $name.': „'.($itemConsensus?->rejectedBy[$userId] ?? $vote?->reason ?? '—').'“'.$carried,
                                         '⏳' => $name.' hat noch nicht abgestimmt',
                                         default => null,
                                     };
@@ -162,6 +167,9 @@
                                                     <span @if ($tooltip) x-tooltip="{ content: @js($tooltip), theme: $store.theme }" @endif>{{ $symbol }}</span>
                                                 @endunless
                                                 {{ CartItem::formatAmount((float) $allocation->quantity, $unit) }}
+                                                @if ($item->isPortioned() && filled($allocation->package_counts))
+                                                    <span class="text-xs text-gray-500" x-tooltip="{ content: @js($allocation->describePackages($item).', ungeöffnet'), theme: $store.theme }">ganz</span>
+                                                @endif
                                             </span>
                                             <span @class(['text-xs tabular-nums text-gray-500 sm:block', 'max-sm:hidden' => ! $isMe])>{{ Money::format((int) $allocation->share_cents) }}</span>
                                         @else
@@ -182,6 +190,16 @@
                                         ])>
                                             <x-foodpecker.action :action="($this->voteUpAction)(['item' => $item->id])" />
                                             <x-foodpecker.action :action="($this->voteDownAction)(['item' => $item->id])" />
+                                        </div>
+                                        @if ($carriedFrom !== null)
+                                            <div class="mt-0.5 text-[11px] text-gray-500 max-sm:mt-0">übernommen</div>
+                                        @endif
+                                    @endif
+
+                                    @if ($isMe && $adjustable)
+                                        <div class="mt-1 flex flex-wrap justify-center gap-x-2 max-sm:mt-0 [&:not(:has(*))]:hidden">
+                                            <x-foodpecker.action :action="($this->adjustShareAction)(['item' => $item->id])" />
+                                            <x-foodpecker.action :action="($this->withdrawShareAction)(['item' => $item->id])" />
                                         </div>
                                     @endif
                                 </td>

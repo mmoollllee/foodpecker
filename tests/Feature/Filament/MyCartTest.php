@@ -242,3 +242,66 @@ it('lists the products of the round to browse and filters them', function () {
         ->assertSee('Bio Polenta grob')
         ->assertDontSee('Spirelli aus Hartweizen');
 });
+
+it('suggests whole sacks for an amount that fills the cheapest ones', function () {
+    $polenta = Product::where('name', 'Bio Polenta grob')->firstOrFail();
+    CartItem::where('round_id', $this->round->id)->where('user_id', $this->tobias->id)->where('product_id', $polenta->id)->delete();
+
+    Livewire::test(MyCart::class)
+        ->mountAction('addItem', ['product' => $polenta->id])
+        ->setActionData(['quantity_mode' => QuantityMode::Exact->value, 'exact_quantity' => 25])
+        ->assertActionDataSet(['whole_packages' => true])
+        ->assertMountedActionModalSee('Ganz und ungeöffnet: 1 × 25 kg Sack')
+        ->setActionData(['exact_quantity' => 35])
+        ->assertActionDataSet(['whole_packages' => false])
+        ->assertMountedActionModalSee(['Ganz und ungeöffnet: 1 × 25 kg Sack, 1 × 10 kg Sack', 'Das kostet mehr: 2,40 €/kg statt 2,32 €/kg (25 kg Sack).'])
+        ->setActionData(['whole_packages' => true])
+        ->callMountedAction()
+        ->assertHasNoActionErrors();
+
+    expect(CartItem::where('round_id', $this->round->id)->where('user_id', $this->tobias->id)->where('product_id', $polenta->id)->value('whole_packages'))->toBeTrue();
+});
+
+it('asks for exactly this amount only in rounds that adjust amounts', function () {
+    $polenta = Product::where('name', 'Bio Polenta grob')->firstOrFail();
+
+    Livewire::test(MyCart::class)
+        ->mountAction('addItem', ['product' => $polenta->id])
+        ->setActionData(['quantity_mode' => QuantityMode::Exact->value, 'exact_quantity' => 3])
+        ->assertFormFieldHidden('exact_only')
+        ->assertFormFieldHidden('whole_packages');
+
+    $this->round->update(['quantity_tolerance_percent' => 20]);
+
+    Livewire::test(MyCart::class)
+        ->mountAction('addItem', ['product' => $polenta->id])
+        ->setActionData(['quantity_mode' => QuantityMode::Exact->value, 'exact_quantity' => 3, 'exact_only' => true])
+        ->assertFormFieldVisible('exact_only')
+        ->callMountedAction()
+        ->assertHasNoActionErrors();
+
+    expect(CartItem::where('round_id', $this->round->id)->where('user_id', $this->tobias->id)->where('product_id', $polenta->id)->value('exact_only'))->toBeTrue();
+});
+
+it('keeps the choice of whole packages when a wish is changed', function () {
+    $polenta = Product::where('name', 'Bio Polenta grob')->firstOrFail();
+    $item = app(CartService::class)->save($this->round, $this->tobias, ['product_id' => $polenta->id, 'quantity_mode' => QuantityMode::Exact, 'exact_quantity' => 25, 'whole_packages' => false]);
+
+    Livewire::test(MyCart::class)
+        ->mountAction('editItem', ['item' => $item->id])
+        ->assertActionDataSet(['whole_packages' => false, 'exact_quantity' => 25]);
+});
+
+it('offers only pack sizes that meet the wish', function () {
+    $spaghetti = Product::where('name', 'Spaghetti N. 5 (Bronzeziehung)')->with('priceTiers')->firstOrFail();
+    $bag = $spaghetti->priceTiers->firstWhere('label', '2 kg Beutel');
+
+    Livewire::test(MyCart::class)
+        ->mountAction('addItem', ['product' => $spaghetti->id])
+        ->setActionData(['quantity_mode' => QuantityMode::Exact->value, 'exact_quantity' => 2])
+        ->assertFormFieldVisible('preferred_price_tier_id')
+        ->setActionData(['preferred_price_tier_id' => $bag->id])
+        ->setActionData(['quantity_mode' => QuantityMode::Flexible->value, 'min_quantity' => 0.25, 'max_quantity' => 0.5])
+        ->assertActionDataSet(['preferred_price_tier_id' => null])
+        ->assertFormFieldHidden('preferred_price_tier_id');
+});

@@ -112,9 +112,36 @@ class Product extends Model
         return $this->belongsTo(Supplier::class);
     }
 
+    /**
+     * The catalog's package sizes, for everybody.
+     */
     public function priceTiers(): HasMany
     {
-        return $this->hasMany(PriceTier::class)->orderBy('sort_order')->orderBy('package_amount');
+        return $this->hasMany(PriceTier::class)->whereNull('group_id')->orderBy('sort_order')->orderBy('package_amount');
+    }
+
+    /**
+     * Sizes single groups arranged with the supplier — each only for itself.
+     */
+    public function groupPriceTiers(): HasMany
+    {
+        return $this->hasMany(PriceTier::class)->whereNotNull('group_id')->orderBy('sort_order')->orderBy('package_amount');
+    }
+
+    /**
+     * The sizes a group can order: the catalog's and its own.
+     *
+     * @return Collection<int, PriceTier>
+     */
+    public function tiersFor(Group|int|null $group): Collection
+    {
+        $groupId = $group instanceof Group ? $group->getKey() : $group;
+        $own = $groupId === null ? collect() : $this->groupPriceTiers->where('group_id', $groupId);
+
+        return $this->priceTiers
+            ->concat($own)
+            ->sortBy([fn (PriceTier $a, PriceTier $b): int => [(int) $a->sort_order, (float) $a->package_amount] <=> [(int) $b->sort_order, (float) $b->package_amount]])
+            ->values();
     }
 
     public function priceObservations(): HasMany
@@ -150,7 +177,8 @@ class Product extends Model
 
     /**
      * Prices paid in real orders: the group's own, plus those of other
-     * groups for shared products.
+     * groups for shared products — but not for sizes another group
+     * arranged for itself.
      *
      * @return Collection<int, PriceObservation>
      */
@@ -159,6 +187,7 @@ class Product extends Model
         return $this->priceObservations()
             ->with('group:id,name')
             ->when(! $this->isPublic(), fn (Builder $query) => $query->where('group_id', $group?->id))
+            ->where(fn (Builder $query) => $query->whereNull('price_tier_id')->orWhereHas('priceTier', fn (Builder $tier) => $tier->visibleTo($group)))
             ->limit($limit)
             ->get();
     }

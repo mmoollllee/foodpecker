@@ -134,6 +134,14 @@ class Group extends Model
         return $this->hasMany(Supplier::class);
     }
 
+    /**
+     * Customer numbers and pickup arrangements with suppliers.
+     */
+    public function supplierAccounts(): HasMany
+    {
+        return $this->hasMany(SupplierAccount::class);
+    }
+
     public function products(): HasMany
     {
         return $this->hasMany(Product::class);

@@ -142,11 +142,34 @@ it('tells the lead where the order still has to go out and what still has to arr
     actingInGroup($this->lead, $this->group);
 
     expect(collect(Livewire::test(MyTasks::class)->viewData('tasks'))->pluck('description'))
-        ->toContain('Alle haben bezahlt. Noch zu bestellen: '.$supplier->name.'.');
+        ->toContain('Noch zu bestellen: '.$supplier->name.'.');
 
     app(SupplierOrders::class)->markOrdered($this->round, $supplier, $this->lead);
     $this->round->update(['phase' => RoundPhase::Delivery]);
 
     expect(collect(Livewire::test(MyTasks::class)->viewData('tasks'))->pluck('description'))
         ->toContain('Noch nicht angekommen: '.$supplier->name.'.');
+});
+
+it('invites participants to top up packages of the lead\'s draft that don\'t add up', function () {
+    $rest = productWithTier($this->group, packageAmount: 25, priceCents: 5000);
+    $rest->update(['name' => 'Rübenzucker']);
+    $this->round->update(['phase' => RoundPhase::Negotiating]);
+    CartItem::factory()->for($this->round)->exact(17)->create(['user_id' => $this->anna->id, 'product_id' => $rest->id]);
+    app(ProposalBuilder::class)->createFromCarts($this->round, $this->lead, ['title' => 'Vorschlag B']);
+
+    actingInGroup($this->ben, $this->group);
+
+    expect(collect(Livewire::test(MyTasks::class)->viewData('tasks'))->firstWhere('title', 'Gebinde in „'.$this->round->title.'“ auffüllen?')['description'])
+        ->toContain('Rübenzucker (8 kg übrig)');
+});
+
+it('keeps reminding of open payments after the order went out', function () {
+    $this->round->update(['phase' => RoundPhase::Delivery]);
+    $this->round->payments()->create(['user_id' => $this->anna->id, 'amount_cents' => 1650, 'paid_cents' => 1000]);
+
+    actingInGroup($this->anna, $this->group);
+
+    expect(collect(Livewire::test(MyTasks::class)->viewData('tasks'))->firstWhere('title', 'Anteil für „'.$this->round->title.'“ überweisen')['description'])
+        ->toStartWith('6,50 €');
 });

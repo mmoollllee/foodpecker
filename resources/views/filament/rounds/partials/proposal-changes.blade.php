@@ -25,6 +25,7 @@
                             <span class="font-medium">Neu: {{ $change->product }}</span> · {{ $change->packagesAfter }}
                         @elseif ($change->isRemoved())
                             <span class="font-medium">Entfällt: {{ $change->product }}</span>
+                            <span class="text-xs text-gray-500">— wird nicht bestellt</span>
                         @else
                             <span class="font-medium">{{ $change->product }}</span>
                             @if ($change->packagesChanged())
@@ -48,6 +49,12 @@
                 @foreach ($changes->shipping as $shipping)
                     <li>
                         <span class="font-medium">Versand {{ $shipping['supplier'] }}</span> · {{ Money::format($shipping['before']) }} → {{ Money::format($shipping['after']) }}
+                    </li>
+                @endforeach
+
+                @foreach ($changes->credits as $credit)
+                    <li>
+                        <span class="font-medium">Gutschrift {{ $credit['supplier'] }}</span> · {{ Money::format($credit['before']) }} → {{ Money::format($credit['after']) }}
                     </li>
                 @endforeach
             </ul>

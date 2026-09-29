@@ -3,6 +3,7 @@
     use App\Models\CartItem;
     use App\Models\RoundParticipant;
     use App\Services\Money\Money;
+    use App\Services\Rounds\WholePackageWish;
 
     /** @var \App\Models\Round $round */
     $currentUserId = $this->currentUser()->id;
@@ -30,6 +31,7 @@
     // Phones show cards where nothing sticks.
     $stickyCell = 'sticky left-0 z-10 max-sm:static sm:bg-white sm:dark:bg-gray-900';
     $estimate = $this->cartEstimate();
+    $wholePackages = app(WholePackageWish::class);
 @endphp
 
 @if ($itemsByProduct->isEmpty())
@@ -90,7 +92,12 @@
                                 $userId = (int) $participant->user_id;
                                 $isMe = $userId === $currentUserId;
                                 $item = $items->first(fn (CartItem $item): bool => (int) $item->user_id === $userId);
-                                $tooltip = $item?->notes ? '„'.$item->notes.'“' : null;
+                                $whole = $item ? $wholePackages->describe($round, $item) : null;
+                                $tooltip = collect([
+                                    $whole ? $whole.', ungeöffnet' : null,
+                                    $item?->exact_only && ! $whole ? 'Genau diese Menge' : null,
+                                    $item?->notes ? '„'.$item->notes.'“' : null,
+                                ])->filter()->implode(' · ') ?: null;
                             @endphp
                             <td @class([
                                 'whitespace-nowrap text-center sm:px-3 sm:py-2',

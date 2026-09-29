@@ -119,21 +119,24 @@ it('lässt nicht-Leads nicht weiterschalten', function () {
         ->toThrow(ValidationException::class);
 });
 
-it('requires every payment to be settled before the order is placed', function () {
+it('places the order while payments are still open and names who has yet to pay', function () {
     ['round' => $round, 'lead' => $lead, 'members' => [$anna, $ben]] = roundScenario(2, RoundPhase::Payment);
     $transitioner = app(PhaseTransitioner::class);
 
     Payment::create(['round_id' => $round->id, 'user_id' => $anna->id, 'amount_cents' => 1000, 'status' => 'paid']);
     Payment::create(['round_id' => $round->id, 'user_id' => $ben->id, 'amount_cents' => 1000, 'status' => 'pending']);
 
-    expect($transitioner->missingRequirements($round, RoundPhase::Ordering))
-        ->toBe(['Noch offene Zahlungen: '.$ben->fullName().'.']);
-
-    Payment::where('user_id', $ben->id)->update(['status' => 'waived']);
-
     $transitioner->transition($round, RoundPhase::Ordering, $lead);
 
-    expect($round->fresh()->phase)->toBe(RoundPhase::Ordering);
+    expect($round->fresh()->phase)->toBe(RoundPhase::Ordering)
+        ->and($transitioner->openPayments($round))->toBe([$ben->fullName()]);
+});
+
+it('does not place an order without a final order to pay for', function () {
+    ['round' => $round] = roundScenario(1, RoundPhase::Payment);
+
+    expect(app(PhaseTransitioner::class)->missingRequirements($round, RoundPhase::Ordering))
+        ->toBe(['Es gibt noch keine Zahlungen — ist eine finale Bestellung gewählt?']);
 });
 
 it('needs a reason to cancel a round', function () {

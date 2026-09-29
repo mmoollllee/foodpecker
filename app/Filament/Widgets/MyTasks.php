@@ -8,6 +8,7 @@ use App\Enums\RoundPhase;
 use App\Filament\Pages\Members;
 use App\Filament\Pages\MyCart;
 use App\Filament\Resources\Rounds\RoundResource;
+use App\Models\CartItem;
 use App\Models\Group;
 use App\Models\Round;
 use App\Models\User;
@@ -79,14 +80,18 @@ class MyTasks extends Widget
         $tasks = match ($round->phase) {
             RoundPhase::Draft => $isLead ? [$this->draftTask($round, $url)] : [],
             RoundPhase::Shopping => $this->shoppingTasks($round, $user, $isLead, $url),
-            RoundPhase::Negotiating => $isLead ? [$this->adjustmentTask($round, $url)] : [],
+            RoundPhase::Negotiating => $isLead ? [$this->adjustmentTask($round, $url)] : $this->toppingUpTasks($round, $user, $url),
             RoundPhase::Finalizing => $this->votingTasks($round, $user, $isLead, $url),
-            RoundPhase::Payment => $this->paymentTasks($round, $user, $isLead, $url),
             RoundPhase::Ordering => $isLead ? [$this->orderingTask($round, $url)] : [],
             RoundPhase::Delivery => $isLead ? [$this->deliveryTask($round, $url)] : [],
             RoundPhase::Pickup => $this->pickupTasks($round, $user, $url),
             default => [],
         };
+
+        // Payments come in until the goods are picked up — the order doesn't wait for them.
+        if (in_array($round->phase, [RoundPhase::Payment, RoundPhase::Ordering, RoundPhase::Delivery, RoundPhase::Pickup, RoundPhase::Completed], true)) {
+            array_push($tasks, ...$this->paymentTasks($round, $user, $isLead, $url));
+        }
 
         if ($isLead && in_array($round->phase, [RoundPhase::Ordering, RoundPhase::Delivery], true) && ! $round->pickupDates()->exists()) {
             $tasks[] = $this->task('📅', "Abholtermine für „{$round->title}“ festlegen", 'Sobald der Liefertermin absehbar ist — ohne Termin kann die Abholung nicht beginnen.', 'Zur Runde', $url, 'amber');
@@ -141,7 +146,7 @@ class MyTasks extends Widget
 
         $description = $open->isEmpty()
             ? 'Bei allen Lieferanten ist bestellt — jetzt „Weiter zu: Lieferung“.'
-            : 'Alle haben bezahlt. Noch zu bestellen: '.$open->pluck('name')->implode(', ').'.';
+            : 'Noch zu bestellen: '.$open->pluck('name')->implode(', ').'.';
 
         return $this->task('📦', "Bestellung für „{$round->title}“ aufgeben", $description, 'Zur Runde', $url.'?phase=ordering', 'amber');
     }
@@ -208,6 +213,26 @@ class MyTasks extends Widget
     }
 
     /**
+     * Packages of the lead's draft that don't add up — everybody may help
+     * by taking the rest or giving some back.
+     *
+     * @return array<int, array<string, string>>
+     */
+    private function toppingUpTasks(Round $round, User $user, string $url): array
+    {
+        $draft = $round->leadDraft()?->loadMissing(['items.product', 'items.packages', 'items.allocations']);
+        $open = $draft?->items->filter(fn ($item): bool => ! $item->isDropped() && $item->overhang() > 0.001) ?? collect();
+
+        if ($open->isEmpty() || $round->isExcluded($user) || ! $round->group->hasMember($user)) {
+            return [];
+        }
+
+        $examples = $open->take(3)->map(fn ($item): string => $item->product?->name.' ('.CartItem::formatAmount($item->overhang(), $item->product?->unitLabel()).' übrig)')->implode(', ');
+
+        return [$this->task('🧺', "Gebinde in „{$round->title}“ auffüllen?", "Noch nicht aufgegangen: {$examples}. Wer mag, nimmt den Rest dazu — Foodpecker lässt nur Änderungen zu, mit denen die Gebinde besser aufgehen.", 'Zum Vorschlag', $url.'?phase=negotiating', 'sky')];
+    }
+
+    /**
      * @return array<int, array<string, string>>
      */
     private function paymentTasks(Round $round, User $user, bool $isLead, string $url): array
@@ -215,15 +240,25 @@ class MyTasks extends Widget
         $tasks = [];
         $myPayment = $round->payments()->where('user_id', $user->id)->first();
 
-        if ($myPayment?->status === PaymentStatus::Pending) {
-            $tasks[] = $this->task('💶', "Anteil für „{$round->title}“ überweisen", Money::format($myPayment->totalCents()).' an '.($round->lead?->fullName() ?? 'den Lead').($round->payment_deadline ? ' bis '.$round->payment_deadline->format('d.m.Y') : '').'.', 'Details', $url.'?phase=payment', 'danger');
+        if ($myPayment !== null && $myPayment->outstandingCents() > 0 && ! $round->isLead($user)) {
+            $tasks[] = $this->task('💶', "Anteil für „{$round->title}“ überweisen", Money::format($myPayment->outstandingCents()).' an '.($round->lead?->fullName() ?? 'den Lead').($round->payment_deadline ? ' bis '.$round->payment_deadline->format('d.m.Y') : '').'.', 'Details', $url.'?phase=payment', 'danger');
+        }
+
+        if ($myPayment !== null && $myPayment->refundOwedCents() > 0 && ! $round->isLead($user)) {
+            $tasks[] = $this->task('↩️', "Erstattung aus „{$round->title}“", 'Für Ware, die nicht ankam, bekommst du '.Money::format($myPayment->refundOwedCents()).' zurück.', 'Details', $url.'?phase=payment', 'sky');
         }
 
         if ($isLead) {
-            $pending = $round->payments()->where('status', PaymentStatus::Pending->value)->count();
+            $pending = $round->payments()->where('status', PaymentStatus::Pending->value)->get()->filter(fn ($payment): bool => $payment->outstandingCents() > 0)->count();
 
             if ($pending > 0) {
-                $tasks[] = $this->task('✅', "{$pending} Zahlung(en) für „{$round->title}“ abhaken", 'Markiere eingegangene Überweisungen als bezahlt.', 'Zahlungen', $url.'?phase=payment', 'amber');
+                $tasks[] = $this->task('✅', "{$pending} Zahlung(en) für „{$round->title}“ abhaken", 'Markiere eingegangene Überweisungen als bezahlt — Teilbeträge gehen auch.', 'Zahlungen', $url.'?phase=payment', 'amber');
+            }
+
+            $refunds = $round->payments()->where('refund_cents', '>', 0)->whereNull('refunded_at')->get()->filter(fn ($payment): bool => $payment->refundOwedCents() > 0);
+
+            if ($refunds->isNotEmpty()) {
+                $tasks[] = $this->task('↩️', "{$refunds->count()} Erstattung(en) für „{$round->title}“ auszahlen", 'Für Ware, die nicht ankam: '.Money::format((int) $refunds->sum(fn ($payment): int => $payment->refundOwedCents())).' insgesamt.', 'Zahlungen', $url.'?phase=payment', 'amber');
             }
         }
 

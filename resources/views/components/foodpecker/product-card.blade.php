@@ -18,12 +18,14 @@
         return;
     }
 
-    $product->loadMissing('supplier', 'priceTiers');
+    $product->loadMissing('supplier', 'priceTiers', 'groupPriceTiers');
     $category = $product->category;
     $visibility = $product->visibility;
 
     $unitLabel = $product->unitLabel();
     $currentGroup = \Filament\Facades\Filament::getTenant();
+    // The catalog's sizes and those the group arranged with the supplier.
+    $tiers = $product->tiersFor($currentGroup instanceof \App\Models\Group ? $currentGroup : null);
     $observations = $showPricing && ! $compact
         ? $product->recentPriceObservations($currentGroup instanceof \App\Models\Group ? $currentGroup : null)
         : collect();
@@ -139,16 +141,19 @@
         @endif
 
         {{-- Preisstaffeln --}}
-        @if ($showPricing && $product->priceTiers->isNotEmpty())
+        @if ($showPricing && $tiers->isNotEmpty())
             <div class="px-4 py-3 border-t border-gray-100 dark:border-white/5">
                 <div class="text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">
                     Gebindegrößen & Preise
                 </div>
                 <div class="space-y-1.5">
-                    @foreach ($product->priceTiers as $tier)
+                    @foreach ($tiers as $tier)
                         <div class="flex items-center justify-between gap-3 text-sm">
                             <div class="flex items-center gap-2 min-w-0 flex-wrap">
                                 <span class="font-medium text-gray-900 dark:text-gray-100">{{ $tier->label }}</span>
+                                @if ($tier->belongsToGroup())
+                                    <span class="inline-flex items-center rounded bg-primary-500/10 px-1.5 py-0.5 text-xs text-primary-700 dark:text-primary-300">nur eure Gruppe</span>
+                                @endif
                                 @if ($tier->article_number)
                                     <span class="text-xs text-gray-500 dark:text-gray-400">Art.-Nr. {{ $tier->article_number }}</span>
                                 @endif

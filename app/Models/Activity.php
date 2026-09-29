@@ -154,6 +154,14 @@ class Activity extends Model
             'note_added' => 'Notiz geschrieben',
             'payment_marked' => 'Zahlung von '.($properties['name'] ?? '?').' als „'.($properties['status'] ?? '?').'“ markiert',
             'pickup_marked' => ($properties['name'] ?? 'Jemand').' hat abgeholt',
+            'share_adjusted' => sprintf('%s nimmt %s: %s', $properties['name'] ?? 'Jemand', $properties['product'] ?? '?', $properties['quantity'] ?? '?'),
+            'share_adjustment_withdrawn' => ($properties['name'] ?? 'Jemand').' hat die eigene Anpassung bei '.($properties['product'] ?? '?').' zurückgenommen',
+            'product_dropped' => ($properties['product'] ?? 'Ein Produkt').' im Entwurf gestrichen',
+            'product_restored' => ($properties['product'] ?? 'Ein Produkt').' wieder in den Entwurf aufgenommen',
+            'product_added' => ($properties['product'] ?? 'Ein Produkt').' für '.($properties['name'] ?? '?').' in den Entwurf aufgenommen',
+            'delivery_corrected' => sprintf('Lieferdifferenz bei %s: %s angekommen', $properties['product'] ?? '?', $properties['delivered'] ?? '?'),
+            'delivery_correction_cleared' => ($properties['product'] ?? 'Ein Produkt').' ist vollständig angekommen',
+            'refund_paid' => 'Erstattung an '.($properties['name'] ?? '?').' ausgezahlt',
             default => $this->action,
         };
     }

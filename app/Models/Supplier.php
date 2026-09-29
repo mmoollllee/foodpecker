@@ -84,6 +84,28 @@ class Supplier extends Model
         return $this->hasMany(Product::class);
     }
 
+    /**
+     * What each group has with this supplier — customer number, pickup.
+     */
+    public function accounts(): HasMany
+    {
+        return $this->hasMany(SupplierAccount::class);
+    }
+
+    /**
+     * The group's account with this supplier, if it has one.
+     */
+    public function accountFor(?Group $group): ?SupplierAccount
+    {
+        if ($group === null) {
+            return null;
+        }
+
+        return $this->relationLoaded('accounts')
+            ? $this->accounts->firstWhere('group_id', $group->id)
+            : $this->accounts()->where('group_id', $group->id)->first();
+    }
+
     public function isPublic(): bool
     {
         return $this->visibility === Visibility::Public;

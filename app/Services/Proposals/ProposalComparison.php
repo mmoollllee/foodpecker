@@ -13,8 +13,8 @@ use Illuminate\Support\Collection;
 
 /**
  * What changed between two versions of an order proposal: per product the
- * packages, their prices and what everybody gets, then shipping and what
- * everybody pays.
+ * packages, their prices and what everybody gets, then shipping, credits
+ * and what everybody pays. A struck product counts as gone.
  */
 class ProposalComparison
 {
@@ -28,8 +28,8 @@ class ProposalComparison
         $before->loadMissing($relations);
         $after->loadMissing($relations);
 
-        $itemsBefore = $before->items->keyBy('product_id');
-        $itemsAfter = $after->items->keyBy('product_id');
+        $itemsBefore = $before->items->reject(fn (ProposalItem $item): bool => $item->isDropped())->keyBy('product_id');
+        $itemsAfter = $after->items->reject(fn (ProposalItem $item): bool => $item->isDropped())->keyBy('product_id');
 
         $items = $itemsBefore->keys()
             ->merge($itemsAfter->keys())
@@ -45,10 +45,21 @@ class ProposalComparison
 
         return new ProposalChanges(
             items: $items,
-            shipping: $this->shippingChanges($before, $after),
+            shipping: $this->supplierAmountChanges(
+                fn (OrderProposal $proposal): array => $proposal->shipping_by_supplier ?? [],
+                fn (OrderProposal $proposal, int $id): int => $proposal->shippingCentsFor($id),
+                $before,
+                $after,
+            ),
             subtotals: $this->subtotalChanges($totalsBefore->perParticipant, $totalsAfter->perParticipant, $before, $after),
             totalBefore: $totalsBefore->grandTotalCents,
             totalAfter: $totalsAfter->grandTotalCents,
+            credits: $this->supplierAmountChanges(
+                fn (OrderProposal $proposal): array => $proposal->credit_by_supplier ?? [],
+                fn (OrderProposal $proposal, int $id): int => $proposal->creditCentsFor($id),
+                $before,
+                $after,
+            ),
         );
     }
 
@@ -127,15 +138,19 @@ class ProposalComparison
     }
 
     /**
+     * Shipping or credits per supplier that differ.
+     *
+     * @param  callable(OrderProposal): array<int|string, int>  $amounts
+     * @param  callable(OrderProposal, int): int  $amountFor
      * @return array<int, array{supplier: string, before: int, after: int}>
      */
-    private function shippingChanges(OrderProposal $before, OrderProposal $after): array
+    private function supplierAmountChanges(callable $amounts, callable $amountFor, OrderProposal $before, OrderProposal $after): array
     {
-        $supplierIds = collect(array_keys($before->shipping_by_supplier ?? []))
-            ->merge(array_keys($after->shipping_by_supplier ?? []))
+        $supplierIds = collect(array_keys($amounts($before)))
+            ->merge(array_keys($amounts($after)))
             ->map(fn (int|string $id): int => (int) $id)
             ->unique()
-            ->reject(fn (int $id): bool => $before->shippingCentsFor($id) === $after->shippingCentsFor($id));
+            ->reject(fn (int $id): bool => $amountFor($before, $id) === $amountFor($after, $id));
 
         if ($supplierIds->isEmpty()) {
             return [];
@@ -146,8 +161,8 @@ class ProposalComparison
         return $supplierIds
             ->map(fn (int $id): array => [
                 'supplier' => $names->get($id, '—'),
-                'before' => $before->shippingCentsFor($id),
-                'after' => $after->shippingCentsFor($id),
+                'before' => $amountFor($before, $id),
+                'after' => $amountFor($after, $id),
             ])
             ->sortBy('supplier')
             ->values()

@@ -120,11 +120,12 @@ class MyCart extends Page implements HasActions, HasSchemas
                 CartItemForm::productSelect(
                     fn (): array => ($round = $this->getRunningRound()) ? $this->groupedProductOptions($round) : [],
                     fn (Get $get): ?string => ($round = $this->getRunningRound()) ? $this->previousQuantityHint($round, (int) $get('product_id')) : null,
+                    fn (): ?Round => $this->getRunningRound(),
                 ),
                 CartItemForm::productCard(),
-                ...CartItemForm::quantityFields(),
+                ...CartItemForm::quantityFields(fn (): ?Round => $this->getRunningRound()),
                 CartItemForm::estimateHint(fn (): ?Round => $this->getRunningRound(), fn (): int => $this->currentUser()->id),
-                CartItemForm::preferredTierField(),
+                CartItemForm::preferredTierField(fn (): ?Round => $this->getRunningRound()),
                 CartItemForm::notesField(),
             ])
             ->action(function (array $data): void {
@@ -155,16 +156,17 @@ class MyCart extends Page implements HasActions, HasSchemas
                 }
 
                 return [
-                    ...$item->only(['product_id', 'exact_quantity', 'min_quantity', 'max_quantity', 'preferred_price_tier_id', 'notes']),
+                    ...$item->only(['product_id', 'exact_quantity', 'min_quantity', 'max_quantity', 'preferred_price_tier_id', 'exact_only', 'notes']),
                     'quantity_mode' => $item->quantity_mode->value,
+                    'whole_packages' => $item->wantsWholePackages(),
                 ];
             })
             ->schema([
                 Hidden::make('product_id'),
                 CartItemForm::productCard(),
-                ...CartItemForm::quantityFields(),
+                ...CartItemForm::quantityFields(fn (): ?Round => $this->getRunningRound()),
                 CartItemForm::estimateHint(fn (): ?Round => $this->getRunningRound(), fn (): int => $this->currentUser()->id),
-                CartItemForm::preferredTierField(),
+                CartItemForm::preferredTierField(fn (): ?Round => $this->getRunningRound()),
                 CartItemForm::notesField(),
             ])
             ->action(function (array $data, array $arguments): void {

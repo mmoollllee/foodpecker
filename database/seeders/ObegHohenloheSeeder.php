@@ -30,6 +30,11 @@ use Illuminate\Support\Str;
  * Everything else is counted by the jar, piece or pack and shared one at a
  * time.
  *
+ * What comes in a 25 kg sack OBEG also packs in 10 or 5 kg on request, for
+ * the repacking surcharge of the list — those become packages of their own,
+ * so a proposal can top a sack up with them. Goods from a sack are weighed
+ * to the 100 g.
+ *
  * Left out: honey (not available, no price) and the farm supplies (milking
  * machine cleaner, pallet wrap).
  */
@@ -44,6 +49,18 @@ class ObegHohenloheSeeder extends Seeder
      * VAT on drinks and their deposit, in percent.
      */
     private const VAT_DRINKS = 19;
+
+    /**
+     * Net repacking surcharge per kilogram, in cents, by package size in kg.
+     *
+     * @var array<int, int>
+     */
+    public const REPACKING_SURCHARGES = [10 => 36, 5 => 40];
+
+    /**
+     * Portion of goods weighed out of a sack, in kg.
+     */
+    public const SACK_PORTION = 0.1;
 
     /**
      * Net deposit of a crate with 6 juice bottles, in cents.
@@ -84,7 +101,7 @@ class ObegHohenloheSeeder extends Seeder
                 'contact_phone' => '+49 7935 551300',
                 'address' => "Zell 3\n74575 Schrozberg",
                 'shipping_notes' => 'Mindestbestellwert 500 € Warenwert netto, kleinere Mengen nur nach Absprache. Frachtkostenbeteiligung zzgl. MwSt.: unter 500 € Warenwert netto 85 €, ab 500 € 60 €, ab 750 € 30 €, ab 1.000 € frachtfrei. Geliefert wird nach Tourenplan, bestellt spätestens zwei Tage vor dem Liefertermin. Das Pfand für Flaschen und Kisten ist in den Preisen enthalten; Europaletten kosten 21,42 € Pfand.',
-                'description' => 'OBEG Hohenlohe GmbH & Co. KG (DE-ÖKO-006): Bioland-Getreide aus der Region, selbst gelagert und aufbereitet, dazu Bio-Trockensortiment, Backzutaten und Getränke. Preise brutto nach der Großhandels-Preisliste 2022 (gültig ab 01.05.2022): Listenpreis zzgl. 7 % MwSt. auf Lebensmittel und 19 % auf Getränke, bei Kisten inklusive Pfand. Zahlung innerhalb von 8 Tagen, 2 % Rabatt bei Bankeinzug. Getreide gibt es auf Anfrage auch in 10- oder 5-kg-Gebinden, mit einem Abpackaufschlag von brutto rund 39 bzw. 43 Cent/kg.',
+                'description' => 'OBEG Hohenlohe GmbH & Co. KG (DE-ÖKO-006): Bioland-Getreide aus der Region, selbst gelagert und aufbereitet, dazu Bio-Trockensortiment, Backzutaten und Getränke. Preise brutto nach der Großhandels-Preisliste 2022 (gültig ab 01.05.2022): Listenpreis zzgl. 7 % MwSt. auf Lebensmittel und 19 % auf Getränke, bei Kisten inklusive Pfand. Zahlung innerhalb von 8 Tagen, 2 % Rabatt bei Bankeinzug. Was im 25-kg-Sack kommt, packt die OBEG auf Anfrage auch in 10 oder 5 kg ab — als Gebinde „10 kg abgepackt“ und „5 kg abgepackt“ mit dem Abpackaufschlag von netto 36 bzw. 40 Cent/kg.',
             ]);
 
             foreach ($this->catalog() as $section) {
@@ -97,6 +114,7 @@ class ObegHohenloheSeeder extends Seeder
 
                 foreach ($products as $row) {
                     [$name, $unit, $portionSize, $packages] = $row;
+                    $packages = [...$packages, ...$this->repackedPackages($unit, $packages)];
 
                     $product = Product::create([
                         'supplier_id' => $obeg->id,
@@ -105,7 +123,7 @@ class ObegHohenloheSeeder extends Seeder
                         'name' => $name,
                         'slug' => Str::slug($name, language: 'de'),
                         'unit' => $unit,
-                        'portion_size' => $portionSize,
+                        'portion_size' => $this->portionSize($unit, $portionSize, $packages),
                         'category' => $category,
                         'description' => implode(' ', array_filter([$row[4] ?? null, $description, $depositNote])),
                     ]);
@@ -122,6 +140,40 @@ class ObegHohenloheSeeder extends Seeder
                 }
             }
         });
+    }
+
+    /**
+     * The 10 and 5 kg packages OBEG fills from a 25 kg sack, at the sack's
+     * price per kilogram plus the repacking surcharge.
+     *
+     * @param  list<array{0: string, 1: float|int, 2: string, 3: int}>  $packages
+     * @return list<array{0: string, 1: int, 2: null, 3: int}>
+     */
+    private function repackedPackages(string $unit, array $packages): array
+    {
+        $sack = collect($packages)->first(fn (array $package): bool => $package[0] === '25 kg Sack');
+
+        if ($unit !== 'kg' || $sack === null) {
+            return [];
+        }
+
+        return collect(self::REPACKING_SURCHARGES)
+            ->map(fn (int $surcharge, int $amount): array => [$amount.' kg abgepackt', $amount, null, (int) round($sack[3] * $amount / 25) + $surcharge * $amount])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Goods out of a sack are weighed to the 100 g; everything else keeps
+     * the portion of its smallest bag, jar or pack.
+     *
+     * @param  list<array{0: string, 1: float|int, 2: string|null, 3: int}>  $packages
+     */
+    private function portionSize(string $unit, float|int $portionSize, array $packages): float|int
+    {
+        $fromSack = $unit === 'kg' && collect($packages)->contains(fn (array $package): bool => str_contains($package[0], 'Sack'));
+
+        return $fromSack ? self::SACK_PORTION : $portionSize;
     }
 
     /**

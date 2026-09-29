@@ -22,5 +22,10 @@ class DatabaseSeeder extends Seeder
             DemoSeeder::class,
             ObegHohenloheSeeder::class,
         ]);
+
+        // The coop's history plays three orders through the app — seconds that tests seeding everything do without.
+        if (app()->environment('local')) {
+            $this->call(KoopAlbSeeder::class);
+        }
     }
 }

@@ -38,6 +38,7 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, HasName, 
         'bank_account_holder',
         'iban',
         'bic',
+        'paypal_me',
         'profile_photo_path',
         'password',
         'current_group_id',
@@ -47,7 +48,7 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, HasName, 
      * Bank details reach only the people paying a round the person leads —
      * never with a serialized user.
      */
-    protected $hidden = ['password', 'remember_token', 'iban', 'bic', 'bank_account_holder'];
+    protected $hidden = ['password', 'remember_token', 'iban', 'bic', 'bank_account_holder', 'paypal_me'];
 
     protected function casts(): array
     {
@@ -184,5 +185,22 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, HasName, 
     public function formattedIban(): ?string
     {
         return filled($this->iban) ? trim(chunk_split($this->iban, 4, ' ')) : null;
+    }
+
+    public function hasPayPal(): bool
+    {
+        return filled($this->paypal_me);
+    }
+
+    /**
+     * A PayPal.Me link that opens the payment with the amount filled in.
+     */
+    public function payPalUrl(int $cents): ?string
+    {
+        if (! $this->hasPayPal()) {
+            return null;
+        }
+
+        return 'https://paypal.me/'.rawurlencode($this->paypal_me).'/'.number_format($cents / 100, 2, '.', '').'EUR';
     }
 }

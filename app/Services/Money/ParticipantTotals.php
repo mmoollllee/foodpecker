@@ -11,11 +11,15 @@ class ParticipantTotals
         public readonly int $leadFeeCents,
         public readonly int $platformFeeCents,
         public readonly int $roundUpDonationCents = 0,
+        public readonly int $creditShareCents = 0,
     ) {}
 
+    /**
+     * Goods, shipping and fees, less what suppliers credit.
+     */
     public function subtotalCents(): int
     {
-        return $this->goodsCents + $this->shippingShareCents + $this->leadFeeCents + $this->platformFeeCents;
+        return max(0, $this->goodsCents + $this->shippingShareCents - $this->creditShareCents + $this->leadFeeCents + $this->platformFeeCents);
     }
 
     public function totalCents(): int

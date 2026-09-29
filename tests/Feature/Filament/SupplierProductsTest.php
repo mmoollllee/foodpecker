@@ -145,3 +145,23 @@ it('only lets the owning group change the products', function () {
         ->assertActionHidden(TestAction::make('edit')->table($this->product))
         ->assertActionHidden(TestAction::make('delete')->table($this->product));
 });
+
+it('keeps the group\'s customer number and pickup arrangement with a supplier another group looks after', function () {
+    actingInGroup($this->otherOwner, $this->otherGroup);
+
+    Livewire::test(ViewSupplier::class, ['record' => $this->supplier->id])
+        ->callAction('editAccount', data: ['customer_number' => ' 36217 ', 'self_pickup' => true])
+        ->assertNotified('Gespeichert.');
+
+    expect($this->supplier->accountFor($this->otherGroup))
+        ->customer_number->toBe('36217')
+        ->self_pickup->toBeTrue()
+        ->and($this->supplier->accountFor($this->group))->toBeNull();
+});
+
+it('keeps participants from changing the customer number', function () {
+    actingInGroup($this->participant, $this->group);
+
+    Livewire::test(ViewSupplier::class, ['record' => $this->supplier->id])
+        ->assertActionHidden('editAccount');
+});

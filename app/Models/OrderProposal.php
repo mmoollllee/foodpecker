@@ -23,6 +23,7 @@ class OrderProposal extends Model
         'status',
         'description',
         'shipping_by_supplier',
+        'credit_by_supplier',
         'published_at',
     ];
 
@@ -31,6 +32,7 @@ class OrderProposal extends Model
         return [
             'status' => ProposalStatus::class,
             'shipping_by_supplier' => 'array',
+            'credit_by_supplier' => 'array',
             'published_at' => 'datetime',
         ];
     }
@@ -121,6 +123,20 @@ class OrderProposal extends Model
     public function totalShippingCents(): int
     {
         return (int) array_sum(array_map('intval', $this->shipping_by_supplier ?? []));
+    }
+
+    /**
+     * What a supplier credits in this proposal, e.g. deposit for returned
+     * buckets — frozen like shipping once the proposal is up for a vote.
+     */
+    public function creditCentsFor(int $supplierId): int
+    {
+        return (int) ($this->credit_by_supplier[$supplierId] ?? $this->credit_by_supplier[(string) $supplierId] ?? 0);
+    }
+
+    public function totalCreditCents(): int
+    {
+        return (int) array_sum(array_map('intval', $this->credit_by_supplier ?? []));
     }
 
     /**

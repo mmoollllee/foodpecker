@@ -12,6 +12,7 @@ use App\Models\Group;
 use App\Models\Note;
 use App\Models\OrderProposal;
 use App\Models\PriceObservation;
+use App\Models\PriceTier;
 use App\Models\Product;
 use App\Models\ProposalItem;
 use App\Models\Round;
@@ -243,7 +244,10 @@ class GroupDissolution
 
         PriceObservation::query()
             ->where('group_id', $group->id)
-            ->whereNotIn('product_id', $this->sharedProducts())
+            ->where(fn (Builder $query) => $query
+                ->whereNotIn('product_id', $this->sharedProducts())
+                // What it paid for sizes it arranged for itself — those go with the group.
+                ->orWhereIn('price_tier_id', PriceTier::query()->where('group_id', $group->id)->select('id')))
             ->delete();
     }
 

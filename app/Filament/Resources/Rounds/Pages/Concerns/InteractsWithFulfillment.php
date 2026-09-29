@@ -10,6 +10,7 @@ use App\Models\Payment;
 use App\Models\Pickup;
 use App\Models\PickupDate;
 use App\Services\Money\Money;
+use App\Services\Rounds\DeliveryCorrections;
 use App\Services\Rounds\RoundUpDonation;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Radio;
@@ -34,18 +35,62 @@ trait InteractsWithFulfillment
         RoundPhase::Pickup,
     ];
 
+    /**
+     * Ticks off what came in — the whole amount, or only part of it.
+     */
     public function markPaymentAction(): Action
     {
         return Action::make('markPayment')
-            ->label(fn (array $arguments): string => $this->paymentFromArguments($arguments)?->status === PaymentStatus::Paid
-                ? 'Doch offen'
-                : 'Bezahlt')
-            ->icon(fn (array $arguments) => $this->paymentFromArguments($arguments)?->status === PaymentStatus::Paid
-                ? Heroicon::OutlinedArrowUturnLeft
-                : Heroicon::OutlinedCheck)
-            ->color(fn (array $arguments): string => $this->paymentFromArguments($arguments)?->status === PaymentStatus::Paid ? 'gray' : 'success')
+            ->label(fn (array $arguments): string => $this->paymentFromArguments($arguments)?->isPartiallyPaid() ? 'Rest eingegangen' : 'Bezahlt')
+            ->icon(Heroicon::OutlinedCheck)
+            ->color('success')
             ->size('xs')
-            ->visible(fn (array $arguments): bool => $this->paymentFromArguments($arguments) !== null
+            ->visible(fn (array $arguments): bool => $this->paymentFromArguments($arguments)?->status === PaymentStatus::Pending
+                && in_array($this->getRound()->phase, static::$paymentPhases, true)
+                && $this->canManage())
+            ->modalHeading(fn (array $arguments): string => 'Zahlung von '.($this->paymentFromArguments($arguments)?->user?->fullName() ?? '—'))
+            ->modalDescription(fn (array $arguments): string => 'Offen sind '.Money::format($this->paymentFromArguments($arguments)?->dueCents() ?? 0).'. Kam weniger, trag ein, was eingegangen ist — der Rest bleibt offen.')
+            ->modalWidth('md')
+            ->modalSubmitActionLabel('Abhaken')
+            ->fillForm(fn (array $arguments): array => ['paid_cents' => $this->paymentFromArguments($arguments)?->dueCents()])
+            ->schema([
+                MoneyInput::make('paid_cents')
+                    ->label('Insgesamt eingegangen')
+                    ->required(),
+            ])
+            ->action(function (array $data, array $arguments): void {
+                $payment = $this->paymentFromArguments($arguments);
+
+                if (! $payment) {
+                    return;
+                }
+
+                $payment->recordTransfer((int) $data['paid_cents']);
+
+                $this->getRound()->logActivity('payment_marked', [
+                    'name' => $payment->user?->fullName(),
+                    'status' => $payment->status === PaymentStatus::Paid
+                        ? PaymentStatus::Paid->getLabel()
+                        : 'teilweise bezahlt ('.Money::format($payment->paidCents()).')',
+                ]);
+
+                $this->refreshRound();
+            });
+    }
+
+    /**
+     * Takes a payment back that was ticked off by mistake.
+     */
+    public function reopenPaymentAction(): Action
+    {
+        return Action::make('reopenPayment')
+            ->label('Doch offen')
+            ->icon(Heroicon::OutlinedArrowUturnLeft)
+            ->color('gray')
+            ->link()
+            ->size('xs')
+            ->visible(fn (array $arguments): bool => ($payment = $this->paymentFromArguments($arguments)) !== null
+                && ($payment->status === PaymentStatus::Paid || $payment->isPartiallyPaid())
                 && in_array($this->getRound()->phase, static::$paymentPhases, true)
                 && $this->canManage())
             ->action(function (array $arguments): void {
@@ -55,19 +100,40 @@ trait InteractsWithFulfillment
                     return;
                 }
 
-                $paid = $payment->status !== PaymentStatus::Paid;
-
-                $payment->update([
-                    'status' => $paid ? PaymentStatus::Paid : PaymentStatus::Pending,
-                    'paid_at' => $paid ? now() : null,
-                ]);
+                $payment->reopen();
 
                 $this->getRound()->logActivity('payment_marked', [
                     'name' => $payment->user?->fullName(),
-                    'status' => ($paid ? PaymentStatus::Paid : PaymentStatus::Pending)->getLabel(),
+                    'status' => PaymentStatus::Pending->getLabel(),
                 ]);
 
                 $this->refreshRound();
+            });
+    }
+
+    /**
+     * The lead paid a refund for missing goods back — or not yet after all.
+     */
+    public function markRefundedAction(): Action
+    {
+        return Action::make('markRefunded')
+            ->label(fn (array $arguments): string => $this->paymentFromArguments($arguments)?->refunded_at ? 'Erstattung doch offen' : 'Erstattung ausgezahlt')
+            ->icon(fn (array $arguments) => $this->paymentFromArguments($arguments)?->refunded_at ? Heroicon::OutlinedArrowUturnLeft : Heroicon::OutlinedArrowUturnDown)
+            ->color('gray')
+            ->link()
+            ->size('xs')
+            ->visible(fn (array $arguments): bool => ($payment = $this->paymentFromArguments($arguments)) !== null
+                && $this->canManage()
+                && ($payment->refundOwedCents() > 0 || ($payment->refunded_at !== null && (int) $payment->refund_cents > 0)))
+            ->action(function (array $arguments): void {
+                $payment = $this->paymentFromArguments($arguments);
+
+                if ($payment && $this->attempt(
+                    fn () => app(DeliveryCorrections::class)->markRefunded($payment, $this->currentUser(), $payment->refunded_at === null),
+                    'Erstattung nicht vermerkt',
+                )) {
+                    $this->refreshRound();
+                }
             });
     }
 
@@ -112,7 +178,7 @@ trait InteractsWithFulfillment
             ->size('sm')
             ->visible(fn (): bool => ($payment = $this->myPayment()) !== null
                 && $payment->status === PaymentStatus::Pending
-                && $this->getRound()->phase === RoundPhase::Payment)
+                && in_array($this->getRound()->phase, RoundUpDonation::PHASES, true))
             ->modalHeading('Bestellsumme aufrunden')
             ->modalDescription(fn (): string => 'Dein Anteil beträgt '.Money::format((int) $this->myPayment()?->amount_cents).'. Was du aufrundest, geht zusätzlich zum Vereinsbeitrag als Spende an den Foodpecker-Verein — der Lead leitet es weiter.')
             ->modalSubmitActionLabel('Speichern')
@@ -178,14 +244,15 @@ trait InteractsWithFulfillment
             ->visible(fn (): bool => $this->getRound()->isLead($this->currentUser())
                 && in_array($this->getRound()->phase, static::$paymentPhases, true))
             ->modalHeading('Deine Bankverbindung')
-            ->modalDescription('Wer dir seinen Anteil überweist, sieht sie in der Zahlungsphase — mit Betrag und Verwendungszweck zum Kopieren. Ändern kannst du sie auch im Profil.')
+            ->modalDescription('Wer dir seinen Anteil überweist, sieht sie in der Zahlungsphase — mit Betrag und Verwendungszweck zum Kopieren, mit PayPal.Me auch als PayPal-Link. Ändern kannst du sie auch im Profil.')
             ->modalWidth('lg')
             ->modalSubmitActionLabel('Speichern')
-            ->fillForm(fn (): array => $this->currentUser()->only(['iban', 'bank_account_holder', 'bic']))
+            ->fillForm(fn (): array => $this->currentUser()->only(['iban', 'bank_account_holder', 'bic', 'paypal_me']))
             ->schema([
                 UserFields::iban()->required(),
                 UserFields::bankAccountHolder(),
                 UserFields::bic(),
+                UserFields::paypalMe(),
             ])
             ->action(function (array $data): void {
                 $this->currentUser()->update($data);

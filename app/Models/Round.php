@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Concerns\HasActivities;
 use App\Concerns\HasAttachments;
 use App\Concerns\HasNotes;
+use App\Enums\ProposalStatus;
 use App\Enums\RoundPhase;
 use Carbon\CarbonInterface;
 use Database\Factories\RoundFactory;
@@ -34,9 +35,11 @@ class Round extends Model
         'payment_deadline',
         'expected_delivery',
         'pickup_location',
+        'delivery_address',
         'max_participants',
         'lead_fee_percent',
         'platform_fee_percent',
+        'quantity_tolerance_percent',
         'chosen_proposal_id',
         'phase_changed_at',
     ];
@@ -55,6 +58,7 @@ class Round extends Model
             'max_participants' => 'integer',
             'lead_fee_percent' => 'decimal:2',
             'platform_fee_percent' => 'decimal:2',
+            'quantity_tolerance_percent' => 'integer',
         ];
     }
 
@@ -239,6 +243,38 @@ class Round extends Model
     public function isLead(User $user): bool
     {
         return $this->lead_user_id === $user->getKey();
+    }
+
+    /**
+     * The lead's newest draft — the order proposal that goes up for the
+     * vote when the adjustment phase ends.
+     */
+    public function leadDraft(): ?OrderProposal
+    {
+        $drafts = $this->relationLoaded('proposals') ? $this->proposals : $this->proposals()->get();
+
+        return $drafts
+            ->where('status', ProposalStatus::Draft)
+            ->where('proposed_by_user_id', $this->lead_user_id)
+            ->sortByDesc('id')
+            ->first();
+    }
+
+    /**
+     * How far exact wishes may move so the packages add up, e.g. 0.2.
+     */
+    public function quantityTolerance(): float
+    {
+        return max(0, (int) $this->quantity_tolerance_percent) / 100;
+    }
+
+    /**
+     * Where the suppliers deliver to: the pickup location unless the lead
+     * named another address.
+     */
+    public function deliveryAddress(): ?string
+    {
+        return filled($this->delivery_address) ? $this->delivery_address : $this->pickup_location;
     }
 
     /**

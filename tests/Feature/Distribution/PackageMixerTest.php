@@ -68,3 +68,16 @@ it('keeps package counts fixed by hand', function () {
     expect($mix->describe())->toBe('3 × 10 kg')
         ->and($mix->totalPriceCents())->toBe(8400);
 });
+
+it('takes the combination closest to the target among equal prices per unit', function () {
+    expect($this->mixer->best([size(1, 6, 600)], 40, 60)->describe())->toBe('7 × 6 kg')
+        ->and($this->mixer->best([size(1, 6, 600)], 40, 60, target: 50)->describe())->toBe('8 × 6 kg');
+});
+
+it('finds the cheapest combination that holds an amount exactly, even when a bigger one costs less', function () {
+    $sizes = [size(1, 25, 5000), size(2, 10, 2400), size(3, 5, 1300)];
+
+    expect($this->mixer->exact($sizes, 30)->describe())->toBe('1 × 25 kg, 1 × 5 kg')
+        ->and($this->mixer->exact([size(1, 25, 5000), size(2, 10, 2600)], 20)->describe())->toBe('2 × 10 kg')
+        ->and($this->mixer->exact($sizes, 12))->toBeNull();
+});

@@ -216,26 +216,31 @@ class PhaseTransitioner
     }
 
     /**
+     * The order may go out before everybody paid — open payments are a hint
+     * (openPayments()), not a requirement.
+     *
      * @return array<int, string>
      */
     private function missingForOrdering(Round $round): array
     {
-        $payments = $round->payments()->with('user')->get();
+        return $round->payments()->exists()
+            ? []
+            : ['Es gibt noch keine Zahlungen — ist eine finale Bestellung gewählt?'];
+    }
 
-        if ($payments->isEmpty()) {
-            return ['Es gibt noch keine Zahlungen — ist eine finale Bestellung gewählt?'];
-        }
-
-        $open = $payments->reject(fn (Payment $payment): bool => $payment->isSettled());
-
-        if ($open->isEmpty()) {
-            return [];
-        }
-
-        return [sprintf(
-            'Noch offene Zahlungen: %s.',
-            $open->map(fn (Payment $payment): string => $payment->user?->fullName() ?? '—')->sort()->implode(', '),
-        )];
+    /**
+     * Who still has to pay (or pay the rest) — shown when the round moves on.
+     *
+     * @return array<int, string>
+     */
+    public function openPayments(Round $round): array
+    {
+        return $round->payments()->with('user')->get()
+            ->filter(fn (Payment $payment): bool => $payment->outstandingCents() > 0)
+            ->map(fn (Payment $payment): string => $payment->user?->fullName() ?? '—')
+            ->sort()
+            ->values()
+            ->all();
     }
 
     private function fail(string $message): never

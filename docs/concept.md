@@ -53,6 +53,8 @@ Jedes Produkt hat:
 - **Gebindegrößen** mit [(prognostiziertem) Preis](#preise-als-richtwerte), optional Mindestbestellmenge und Artikelnummer des Lieferanten
 - Sichtbarkeit: privat oder öffentlich
 
+**Eigene Gebinde einer Gruppe**: Hat eine Gruppe mit einem Lieferanten eine Sondergröße abgesprochen — etwa „2,5 kg abgepackt“ bei OBEG —, hinterlegt ein Owner oder Moderator sie auf der Produktseite unter „Eigene Gebinde“, auch bei geteilten Produkten, die eine andere Gruppe pflegt. Nur diese Gruppe sieht und bestellt sie; für alle anderen bleibt der Katalog, wie er ist. Bestellvorschläge kombinieren die eigenen Gebinde mit denen des Katalogs, Preisanfragen und Rückmeldungen nennen sie mit, und was die Gruppe dafür bezahlt hat, sehen andere Gruppen nicht.
+
 Nur wenn der Lieferant bereits **öffentlich** ist, können dessen Produkte ebenfalls öffentlich erstellt werden. Bei privaten Lieferanten sind auch alle Produkte automatisch privat.
 
 ### Preise als Richtwerte
@@ -86,7 +88,7 @@ Reis wird in 10 kg, 25 kg oder 50 kg Säcken gekauft. Je größer der Sack, dest
 Senf wird in Gläsern auf Paletten gekauft. Die Gesamtbestellung muss in 12er-Schritten (Gläser) erreicht werden. Paletten können aber in einzelne Gläser an die Teilnehmer aufgeteilt werden.
 
 **Szenario 4a — Mehrere feste Packungsgrößen, nicht teilbar (z.B. Spaghetti):**
-Spaghetti gibt es in 250 g Packungen oder in 2 kg Packungen. Jede Packung geht an genau eine Person — die Packungen selbst sind nicht teilbar. Teilnehmer können zwischen den verschiedenen Größen wählen; sonst bekommt jede Person die Packungen, die zu ihrem Wunsch passen (2,5 kg = 1 × 2 kg + 2 × 250 g), und zahlt genau diese.
+Spaghetti gibt es in 250 g Packungen oder in 2 kg Packungen. Jede Packung geht an genau eine Person — die Packungen selbst sind nicht teilbar. Teilnehmer können zwischen den Größen wählen, die zu ihrem Wunsch passen — wer zwischen 250 und 500 g möchte, bekommt keinen 2-kg-Beutel angeboten; sonst bekommt jede Person die Packungen, die zu ihrem Wunsch passen (2,5 kg = 1 × 2 kg + 2 × 250 g), und zahlt genau diese.
 
 **Szenario 4b — Großgebinde mit individueller Abwiegung (z.B. Spirelli):**
 Spirelli kommen in 5 kg Kartons. Die kollektive Bestellung muss in 5 kg Schritten erfolgen, aber innerhalb eines Kartons können die Nudeln individuell abgewogen und aufgeteilt werden.
@@ -103,12 +105,14 @@ Jeder Moderator kann eine neue Runde starten. Pro Gruppe läuft immer nur eine R
 - **Anpassungsphase**: Lead fragt Preise und Versandkosten bei den Lieferanten an, basierend auf den potentiellen Mengen, und trägt ihre Rückmeldungen ein. Der Bestellvorschlag entsteht dabei automatisch. ca. 5 Werktage
 - **Finalisierungs- / Bestätigungsphase**: Die finale Bestellung muss intern von allen Teilnehmern abgesegnet werden. Teilnehmer können Gegenvorschläge erstellen. z.B. 1 Woche
 - **Zahlungsphase**: ca. 1 Woche zum Bezahlen (an Lead außerhalb des Systems)
-- **Bestellung bei den Lieferanten**: Nach Zahlungseingang aller Teilnehmer
+- **Bestellung bei den Lieferanten**: Sobald die finale Bestellung steht — Zahlungen dürfen noch unterwegs sein
 - **Wartezeit auf Lieferung**: Anhand Bestellbestätigung
 - **Abholtermine**: 1–3 Zeitfenster (z. B. Samstag 10–12 Uhr), zu denen die Abholung beim Lead möglich ist. Sie können auch später festgelegt werden, sobald der Liefertermin absehbar ist — spätestens bevor die Abholung beginnt.
 - **Abholort**: Muss definiert werden
+- **Lieferadresse**: Optional, wenn die Lieferanten woanders hin liefern als zum Abholort (z. B. zum Lead nach Hause)
 - **Maximale Teilnehmerzahl**: Optional, falls der Abholort beispielsweiße nur für max. 5 Personen ausgelegt ist.
 - **Aufwandsentschädigung des Leads**: In Prozent der Bestellsumme (siehe unten)
+- **Mengen anpassen**: Optional eine Toleranz in Prozent (z. B. ±20 %), um die exakte Wünsche wandern dürfen, damit Gebinde aufgehen (siehe [Warenkörbe](#warenkörbe-und-flexibilität))
 
 Alle Termine können bei Bedarf verschoben werden (z.B. wenn der Lieferant langsamer ist oder die Lieferung sich verzögert, oder jemand noch keine Rückmeldung gegeben hat und der Lead noch warten möchte).
 
@@ -135,6 +139,10 @@ Der Lead bekommt für das Management der Bestellrunde eine **Aufwandsentschädig
 
 **Wichtig**: Die Aufwandsentschädigung steht immer demjenigen Lead zu, der die Bestellrunde **zu Ende bringt** — nicht zwangsläufig dem ursprünglichen Ersteller. Wird der Lead-Status während der Runde übergeben (mit Zustimmung), wandert auch der Anspruch auf die Aufwandsentschädigung mit.
 
+### Gutschriften der Lieferanten
+
+Schreibt ein Lieferant etwas gut — etwa das Pfand für zurückgegebene Eimer —, trägt der Lead die Gutschrift mit der Rückmeldung des Lieferanten ein. Sie wird wie der Versand im Verhältnis zum Warenwert verteilt, den jemand von diesem Lieferanten bekommt, und von den Anteilen abgezogen.
+
 ### Beitrag an den Plattform-Verein
 
 **1 % der Bestellsumme** soll an den Plattformbetreiber gehen. Dies finanziert den Betrieb, die Weiterentwicklung und die Infrastruktur der Open-Source-Plattform. Diese Spende geht zunächst an den Gruppen-Lead, der Gruppen-Lead überweist sie kollektiv an den Plattformbetreiber.
@@ -151,7 +159,11 @@ Beispiele:
 - „Ich möchte genau 2 Gläser Senf"
 - „Ich bin flexibel zwischen 1 und 3 kg Mais"
 
-Mengen gibt es nur in ganzen Portionen des Produkts — ganze Gläser, ganze 350-g-Packungen, beim Sack etwa halbe Kilo. So bekommt niemand ein halbes Glas oder eine angebrochene Packung.
+Mengen gibt es nur in ganzen Portionen des Produkts — ganze Gläser, ganze 350-g-Packungen, beim Sack etwa 100 g. So bekommt niemand ein halbes Glas oder eine angebrochene Packung.
+
+Legt die Runde eine **Toleranz** fest („Mengen werden angepasst ±20 %“), dürfen exakte Wünsche um diesen Anteil nach oben oder unten wandern — aber nur, wenn die Wünsche sonst nicht in ganze Gebinde passen. Dann wählt das System die günstigste passende Gebindemenge innerhalb der Toleranz, bei gleichem Preis pro Einheit die, die den Wünschen am nächsten liegt, und verteilt sie im Verhältnis zu den Wünschen. Wünsche, die aufgehen, bleiben genau so. Wer bei einem Wunsch **„Genau diese Menge“** ankreuzt, behält ihn in jedem Fall — dann gleichen die anderen aus.
+
+**Ganze Gebinde**: Lässt sich eine exakte Menge genau aus Gebinden zusammensetzen — 25 kg Reis als ein Sack, 30 kg als ein 25-kg-Sack und ein 5-kg-Beutel —, bekommt die Person sie auf Wunsch **ganz und ungeöffnet**, so wie sie vom Lieferanten kommen, und zahlt genau deren Preis. Das System nimmt die günstigste solche Kombination. Die anderen teilen sich die übrigen Gebinde und das, was davon übrig bleibt. Vorausgewählt ist das, wenn die Gebinde pro Einheit nicht mehr kosten als die günstigste Größe; sind teurere dabei (etwa „5 kg abgepackt“), nur, wenn man es ausdrücklich wählt — das Formular zeigt den Aufpreis. Ganze Gebinde wandern nicht mit der Toleranz. Ist eine Größe nicht lieferbar, sucht das System eine andere Kombination; findet es keine, erreicht eine Größe ihre Mindestbestellmenge nicht oder legt der Lead weniger Gebinde fest, wird die Menge wie jeder exakte Wunsch aus den Gebinden der Gruppe aufgeteilt; setzt der Lead die Menge der Person von Hand, ebenso.
 
 Diese Angaben helfen dem Lead und dem System, eine faire Aufteilung vorzuschlagen, welche die Verpackungsbeschränkungen einhält.
 
@@ -163,7 +175,11 @@ Eingekauft wird wie in einem Onlineshop: Das Sortiment der Runde lässt sich nac
 Teilnehmer füllen ihre Warenkörbe mit exakten oder flexiblen Mengenangaben. Alle sehen die Warenkörbe der anderen — mit voraussichtlichen Preisen pro Person und Produkt. Eine Übersichtsseite zeigt die Anzahl der Teilnehmer, die kummulierten Mengen, den Zeitplan und die übrigen Rahmenbedingungen der Bestellrunde.
 
 ### 2. Anpassungsphase
-Mit dem Ende des Einkaufs entsteht der Bestellvorschlag automatisch aus den Warenkörben. Der Lead fragt pro Lieferant mit einer vorformulierten Mail (inklusive Artikelnummern) Preise und Versandkosten an, fasst bei Bedarf nach und trägt die Rückmeldung pro Lieferant ein: bestätigte Preise pro Gebinde, Gebinde, die nicht lieferbar sind, und die Versandkosten. Diese Rückmeldung gilt für alle Vorschläge der Runde; der Vorschlag rechnet sich bei jeder Änderung neu. Der Lead kann die Mengen pro Person von Hand anpassen (z. B. auf- oder abrunden), die Anzahl der Gebinde festlegen und den Vorschlag dann in einem Schritt zur Abstimmung stellen.
+Mit dem Ende des Einkaufs entsteht der Bestellvorschlag automatisch aus den Warenkörben. Der Lead fragt pro Lieferant mit einer vorformulierten Mail (inklusive Artikelnummern und der Kundennummer der Gruppe) Preise und Versandkosten an, fasst bei Bedarf nach und trägt die Rückmeldung pro Lieferant ein: bestätigte Preise pro Gebinde, Gebinde, die nicht lieferbar sind, die Versandkosten und eine Gutschrift. Diese Rückmeldung gilt für alle Vorschläge der Runde; der Vorschlag rechnet sich bei jeder Änderung neu. Der Lead kann die Mengen pro Person von Hand anpassen (z. B. auf- oder abrunden), die Anzahl der Gebinde festlegen und den Vorschlag dann in einem Schritt zur Abstimmung stellen.
+
+Damit Gebinde aufgehen, kann der Lead auch **Personen etwas zuteilen, die das Produkt nicht bestellt haben** — etwa den Rest eines Sacks sich selbst oder jemandem, der sich dafür meldet —, und ein **Produkt aufnehmen**, das niemand im Warenkorb hatte. Wer so etwas bekommt, entscheidet über die Position mit. Ein Produkt, dessen Gebinde niemand füllt, **streicht** der Lead: Es wird nicht bestellt und bleibt gestrichen, bis er es wieder aufnimmt; wer es bestellt hatte, stimmt über das Streichen ab.
+
+Auch **alle anderen** können in dieser Phase ihre eigene Menge im Vorschlag des Leads ändern — den Rest eines Gebindes dazunehmen oder etwas abgeben, wenn dadurch ein Gebinde wegfallen kann. Das geht nur, wenn die Gebinde danach besser aufgehen als vorher, nie schlechter; die eigene Anpassung lässt sich jederzeit zurücknehmen.
 
 ### 3. Finalisierungs- / Bestätigungsphase
 Der Lead schlägt eine finale Bestellversion vor, die:
@@ -187,10 +203,10 @@ Der Lead sieht alle Versionen mit den jeweiligen Zustimmungen und wählt eine au
 
 **Konsens-Regel (verbindlich, so setzt die Plattform sie durch):**
 1. Über eine Position entscheiden die **Betroffenen** — alle, die das Produkt bestellt haben, auch wenn der Vorschlag ihnen nichts davon gibt. So kann niemand still übergangen werden. Andere Teilnehmer dürfen ihre Meinung abgeben, können aber keine Position blockieren, die sie nicht bestellt haben.
-2. Eine Position ist angenommen, wenn **alle Betroffenen Daumen hoch** gegeben haben. Ein Daumen runter braucht immer eine Begründung.
+2. Eine Position ist angenommen, wenn **alle Betroffenen Daumen hoch** gegeben haben. Ein Daumen runter braucht immer eine Begründung. Eine Stimme gilt für **jeden Vorschlag der Runde**, der der Person dieselbe Menge (bei ganzen Packungen dieselben Packungen, bei abgewogener Ware auch wieder ganz bzw. wieder abgewogen) zum selben oder günstigeren Preis gibt — auch für spätere Versionen und Gegenvorschläge. Wer über dieselbe Menge mehrmals abstimmt, dessen letzte Stimme zählt.
 3. Ein Vorschlag ist **einstimmig**, wenn jede seiner Positionen angenommen ist und keine ausgeschlossene Person mehr darin vorkommt.
 4. Nur ein einstimmiger Vorschlag kann als finale Bestellung gewählt werden — vom Lead (ersatzweise vom Gruppen-Owner) in der Bestätigungsphase. Mit der Wahl beginnt die Zahlungsphase; ohne gewählten einstimmigen Vorschlag gibt es keine.
-5. Ein zur Abstimmung freigegebener Vorschlag ändert sich nicht mehr. Änderungen bedeuten eine neue Version, über die neu abgestimmt wird.
+5. Ein zur Abstimmung freigegebener Vorschlag ändert sich nicht mehr. Änderungen bedeuten eine neue Version; neu abstimmen muss darin, wessen Menge oder Preis sich geändert hat.
 
 **Ausschluss einzelner Teilnehmer (letzter Ausweg):**
 Führen mehrere Vorschläge nicht zum Ergebnis, weil einzelne Personen nicht zustimmen oder sich nicht melden, darf der Lead sie aus der Bestellung ausschließen — damit niemand eine Bestellung dauerhaft blockieren kann:
@@ -198,22 +214,24 @@ Führen mehrere Vorschläge nicht zum Ergebnis, weil einzelne Personen nicht zus
 2. Ein **Grund ist Pflicht** und für alle in der Runde sichtbar, ebenso wer wann ausgeschlossen hat.
 3. Die Person **bleibt Mitglied der Gruppe** und kann an späteren Runden teilnehmen. Ihr Warenkorb bleibt sichtbar, zählt aber nicht mehr, und sie kann nicht mehr abstimmen.
 4. Der Entwurf wird mit den bestätigten Preisen **ohne die Person neu berechnet**; Mengen, die von Hand gesetzt wurden, bleiben. Freigegebene Vorschläge, in denen sie noch etwas bekommt, werden **zurückgezogen** — auch eine bereits gewählte finale Bestellung; die zugehörigen offenen Zahlungen entfallen.
-5. Weil sich Mengen und Versandanteile für alle ändern, **stimmen alle verbleibenden Betroffenen über die neue Version ab**.
+5. Wessen Menge oder Preis sich durch den Ausschluss ändert, **stimmt über die neue Version neu ab**.
 6. Solange noch nicht bezahlt wird, kann der Lead den Ausschluss rückgängig machen; Entwürfe werden dann wieder mit der Person berechnet. Zurückgezogene Vorschläge bleiben zurückgezogen.
 
 ### 4. Zahlungsphase
-Teilnehmer zahlen den Lead außerhalb der Plattform (Banküberweisung, bar, etc.). Hat der Lead seine Bankverbindung hinterlegt (im Profil oder direkt in der Zahlungsphase), sieht jeder Empfänger, IBAN, seinen Betrag und einen Verwendungszweck („Runde – Name“) zum Kopieren in die Banking-App. Die Benachrichtigung zur Zahlung nennt die Bankverbindung ebenfalls. Der Lead markiert im System, wer bezahlt hat und wer nicht.
+Teilnehmer zahlen den Lead außerhalb der Plattform (Banküberweisung, PayPal, bar, etc.). Hat der Lead seine Bankverbindung hinterlegt (im Profil oder direkt in der Zahlungsphase), sieht jeder Empfänger, IBAN, seinen Betrag und einen Verwendungszweck („Runde – Name“) zum Kopieren in die Banking-App; mit einem PayPal.Me-Namen zahlt man per Klick über PayPal. Die Benachrichtigung zur Zahlung nennt die Bankverbindung ebenfalls. Der Lead markiert im System, wer bezahlt hat und wer nicht — kam nur ein Teil, trägt er den Betrag ein und der Rest bleibt offen. Bezahlt werden kann bis zur Abholung; die Bestellung wartet nicht darauf.
 
 ### 5. Bestellung bei den Lieferanten
-Erst wenn alle Teilnehmer der finalen Bestellversion bezahlt haben, gibt der Lead die Bestellung tatsächlich bei den Lieferanten auf — mit vorformulierten Mails, die Gebinde, Artikelnummern, Preise und Versand nennen. Pro Lieferant hakt er ab, wann bestellt ist; alle sehen den Stand („Bestellt 2/3“).
+Sobald die finale Bestellung steht, gibt der Lead sie bei den Lieferanten auf — auch schon, bevor alle bezahlt haben; offene Zahlungen erscheinen beim Phasenwechsel als Hinweis. Die vorformulierten Mails nennen Gebinde, Artikelnummern, Preise, Versand, Gutschrift, die Kundennummer der Gruppe und die Lieferadresse. Holt die Gruppe die Ware beim Lieferanten ab, fragen sie stattdessen, wann sie bereitsteht. Pro Lieferant hakt der Lead ab, wann bestellt ist; alle sehen den Stand („Bestellt 2/3“).
 
 ### 6. Wartezeit auf Lieferung
 Variabel je nach Lieferant. Der Lead hakt pro Lieferant ab, wann die Ware angekommen ist, und kann Status-Updates an die Gruppe schicken. Offene Bestellungen und Lieferungen halten die Runde nicht auf, erscheinen aber beim Phasenwechsel als Hinweis und auf dem Dashboard des Leads.
 
+**Lieferdifferenzen**: Kommt weniger an als bestellt — ein fehlender Karton, zerbrochene Gläser, eine falsche Sorte, die niemand will —, trägt der Lead pro Position ein, was angekommen ist, mit einer Notiz. Was fehlt, geht zuerst vom Überhang ab, der Rest anteilig von allen, die etwas davon bekommen; der Lead kann pro Person festlegen, wer verzichtet. Jede Person bekommt den Preis der fehlenden Ware samt Beiträgen zurück: Wer noch nicht bezahlt hat, zahlt einfach weniger, sonst zahlt der Lead zurück und hakt die Erstattung ab. Das geht bis nach dem Abschluss der Runde.
+
 ### 7. Abholung
 Es gibt 1–3 Zeitfenster, in denen die Teilnehmer ihre Ware beim Lead bzw. am definierten Abholort abholen können. Der Lead legt sie fest, spätestens bevor die Abholung beginnt; den Abholort gibt er schon beim Start der Runde an. Der Lead oder jeder Teilnehmer für sich markiert im System, wer die Ware bereits abgeholt hat.
 
-Für die Ausgabe gibt es eine **Packliste** zum Drucken: pro Person, in der Reihenfolge der Abholtermine, was sie bekommt (mit Kästchen zum Abhaken), und darunter pro Produkt, wie die Gebinde aufgeteilt werden.
+Für die Ausgabe gibt es eine **Packliste** zum Drucken: pro Person, in der Reihenfolge der Abholtermine, was sie bekommt (mit Kästchen zum Abhaken; ganze Gebinde als „ungeöffnet“), und darunter pro Produkt, wie die Gebinde aufgeteilt werden — bei Lieferdifferenzen mit dem, was tatsächlich da ist.
 
 ## Historie und Notizen
 
@@ -251,4 +269,4 @@ Das verhindert E-Mail-Spam und stellt sicher, dass Benachrichtigungen aussagekr�
 
 ## Email-Vorlagen
 
-Auch für die Kommunikation mit Lieferanten werden für die verschiedenen Aktionen Emails generiert: die erste Preisanfrage, eine Erinnerung, wenn die Antwort ausbleibt, und die Bestellung — jeweils mit den Artikelnummern des Lieferanten, so dass nicht aus Versehen wichtige Eckpunkte vergessen werden.
+Auch für die Kommunikation mit Lieferanten werden für die verschiedenen Aktionen Emails generiert: die erste Preisanfrage, eine Erinnerung, wenn die Antwort ausbleibt, und die Bestellung — jeweils mit den Artikelnummern des Lieferanten und der Kundennummer der Gruppe, so dass nicht aus Versehen wichtige Eckpunkte vergessen werden. Kundennummer und ob die Gruppe selbst abholt, hinterlegt ein Moderator pro Lieferant — bei geteilten Lieferanten für jede Gruppe eigen.

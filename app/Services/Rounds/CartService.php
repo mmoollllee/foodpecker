@@ -10,6 +10,7 @@ use App\Models\Product;
 use App\Models\Round;
 use App\Models\RoundParticipant;
 use App\Models\User;
+use App\Services\Distribution\Demand;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -19,8 +20,15 @@ use Illuminate\Validation\ValidationException;
  */
 class CartService
 {
+    public function __construct(private WholePackageWish $wholePackages) {}
+
     /**
-     * @param  array{product_id: int|string, quantity_mode: string|QuantityMode, exact_quantity?: mixed, min_quantity?: mixed, max_quantity?: mixed, preferred_price_tier_id?: int|string|null, notes?: string|null}  $data
+     * For products that are weighed out, "whole_packages" asks for the amount
+     * in unopened packages; left out, it is the default for the amount.
+     * "exact_only" keeps an exact amount from the round's tolerance; left
+     * out, it stays as it was.
+     *
+     * @param  array{product_id: int|string, quantity_mode: string|QuantityMode, exact_quantity?: mixed, min_quantity?: mixed, max_quantity?: mixed, preferred_price_tier_id?: int|string|null, whole_packages?: bool|string|null, exact_only?: bool|string|null, notes?: string|null}  $data
      */
     public function save(Round $round, User $user, array $data): CartItem
     {
@@ -44,20 +52,26 @@ class CartService
             : QuantityMode::from($data['quantity_mode']);
 
         $quantities = $this->quantities($product, $mode, $data);
-        $preferredTierId = $this->preferredTierId($productId, $data['preferred_price_tier_id'] ?? null);
+        $key = ['round_id' => $round->id, 'user_id' => $user->id, 'product_id' => $productId];
+        $exactOnly = $mode === QuantityMode::Exact && (array_key_exists('exact_only', $data) && $data['exact_only'] !== null
+            ? filter_var($data['exact_only'], FILTER_VALIDATE_BOOL)
+            : (bool) CartItem::query()->where($key)->value('exact_only'));
 
-        return DB::transaction(function () use ($round, $user, $productId, $mode, $quantities, $preferredTierId, $data): CartItem {
+        $wholePackages = $product->isPortioned() && $this->wantsWholePackages($round, $product, $quantities['exact_quantity'], $data);
+        // A pack size to choose only exists for products that go out in whole packages anyway.
+        $preferredTierId = $product->isPortioned() ? null : $this->preferredTierId($round, $product, $quantities, $exactOnly, $data['preferred_price_tier_id'] ?? null);
+
+        return DB::transaction(function () use ($round, $user, $key, $mode, $quantities, $preferredTierId, $wholePackages, $exactOnly, $data): CartItem {
             RoundParticipant::firstOrCreate(['round_id' => $round->id, 'user_id' => $user->id]);
 
-            return CartItem::updateOrCreate(
-                ['round_id' => $round->id, 'user_id' => $user->id, 'product_id' => $productId],
-                [
-                    'quantity_mode' => $mode,
-                    ...$quantities,
-                    'preferred_price_tier_id' => $preferredTierId,
-                    'notes' => $data['notes'] ?? null,
-                ],
-            );
+            return CartItem::updateOrCreate($key, [
+                'quantity_mode' => $mode,
+                ...$quantities,
+                'preferred_price_tier_id' => $preferredTierId,
+                'exact_only' => $exactOnly,
+                'whole_packages' => $wholePackages,
+                'notes' => $data['notes'] ?? null,
+            ]);
         });
     }
 
@@ -112,16 +126,64 @@ class CartService
         }
     }
 
-    private function preferredTierId(int $productId, mixed $tierId): ?int
+    /**
+     * Whether an exact amount of a product that is weighed out comes in
+     * unopened packages — as asked for, or the default for the amount.
+     * Ranges are always weighed out.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function wantsWholePackages(Round $round, Product $product, ?float $exact, array $data): bool
     {
-        if (blank($tierId)) {
+        if ($exact === null) {
+            return false;
+        }
+
+        if (! array_key_exists('whole_packages', $data) || $data['whole_packages'] === null) {
+            return $this->wholePackages->isSuggested($round, $product, $exact);
+        }
+
+        if (! filter_var($data['whole_packages'], FILTER_VALIDATE_BOOL)) {
+            return false;
+        }
+
+        $this->ensure($this->wholePackages->mixFor($round, $product, $exact) !== null, sprintf(
+            '%s passt nicht in ganze Gebinde — bitte eine Menge wählen, die sich genau aus Gebinden zusammensetzen lässt.',
+            CartItem::formatAmount($exact, $product->unitLabel()),
+        ));
+
+        return true;
+    }
+
+    /**
+     * The pack size for a product that goes out in whole packages — only one
+     * whole packages of which can meet the wish, the round's tolerance
+     * included.
+     *
+     * @param  array{exact_quantity: float|null, min_quantity: float|null, max_quantity: float|null}  $quantities
+     */
+    private function preferredTierId(Round $round, Product $product, array $quantities, bool $exactOnly, mixed $tierId): ?int
+    {
+        $tier = blank($tierId) ? null : PriceTier::query()->where('product_id', $product->id)->visibleTo($round->group_id)->whereKey((int) $tierId)->first();
+
+        if ($tier === null) {
             return null;
         }
 
-        return PriceTier::query()
-            ->where('product_id', $productId)
-            ->whereKey((int) $tierId)
-            ->value('id');
+        $wish = new Demand(
+            userId: 0,
+            min: (float) ($quantities['exact_quantity'] ?? $quantities['min_quantity']),
+            max: (float) ($quantities['exact_quantity'] ?? $quantities['max_quantity']),
+            adjustable: ! $exactOnly,
+        );
+
+        $this->ensure($wish->isMetBy((float) $tier->package_amount, $round->quantityTolerance()), sprintf(
+            '%s passt nicht zu %s — bitte eine passende Packungsgröße wählen.',
+            $tier->label,
+            CartItem::formatRange($wish->min, $wish->max, $product->unitLabel()),
+        ));
+
+        return $tier->id;
     }
 
     private function ensure(bool $condition, string $message): void

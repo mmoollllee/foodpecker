@@ -3,6 +3,7 @@
 namespace App\Filament\Forms;
 
 use App\Rules\Iban;
+use Closure;
 use Filament\Forms\Components\TextInput;
 
 /**
@@ -99,6 +100,41 @@ class UserFields
             ->placeholder(fn (): ?string => auth()->user()?->fullName())
             ->helperText('Leer lassen, wenn das Konto auf deinen Namen läuft.')
             ->maxLength(70);
+    }
+
+    /**
+     * The lead's PayPal.Me name — a pasted link works too.
+     */
+    public static function paypalMe(): TextInput
+    {
+        return TextInput::make('paypal_me')
+            ->label('PayPal.Me')
+            ->prefix('paypal.me/')
+            ->placeholder('deinname')
+            ->helperText('Optional — dann können alle ihren Anteil mit einem Klick per PayPal zahlen.')
+            ->maxLength(80)
+            ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                if (filled($value) && static::normalizePayPalMe(is_scalar($value) ? (string) $value : null) === null) {
+                    $fail('Ein PayPal.Me-Name hat nur Buchstaben und Ziffern, z. B. „maxmuster“.');
+                }
+            })
+            ->dehydrateStateUsing(fn (?string $state): ?string => static::normalizePayPalMe($state));
+    }
+
+    /**
+     * "https://www.paypal.me/MaxMuster/10EUR" and "MaxMuster" are the same name.
+     */
+    public static function normalizePayPalMe(?string $value): ?string
+    {
+        $value = trim((string) $value);
+
+        if ($value === '') {
+            return null;
+        }
+
+        $name = explode('/', (string) preg_replace('~^(https?://)?(www\.)?(paypal\.me/|paypal\.com/paypalme/)~i', '', $value))[0];
+
+        return preg_match('/^[A-Za-z0-9]{1,20}$/', $name) === 1 ? $name : null;
     }
 
     public static function bic(): TextInput

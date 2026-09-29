@@ -24,7 +24,7 @@ class OrderHistory
     /**
      * Every round with a final order the user takes part in, newest first.
      *
-     * @return Collection<int, array{round: Round, lines: Collection<int, array{product: string, package: string, quantity: float, unit: string, share_cents: int}>, totals: ?ParticipantTotals, payment: ?Payment}>
+     * @return Collection<int, array{round: Round, lines: Collection<int, array{product: string, package: string, quantity: float, delivered: float, note: ?string, unit: string, share_cents: int}>, totals: ?ParticipantTotals, payment: ?Payment}>
      */
     public function ordersFor(User $user, Group $group): Collection
     {
@@ -53,6 +53,8 @@ class OrderHistory
                             'product' => $item->product?->name ?? '—',
                             'package' => $allocation->describePackages($item),
                             'quantity' => (float) $allocation->quantity,
+                            'delivered' => $allocation->deliveredQuantity(),
+                            'note' => $item->delivery_note,
                             'unit' => $item->product?->unitLabel() ?? '',
                             'share_cents' => (int) $allocation->share_cents,
                         ];

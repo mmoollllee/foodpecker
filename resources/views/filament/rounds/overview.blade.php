@@ -15,6 +15,10 @@
             <dl class="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
                 <x-foodpecker.fact label="Aufwandsentschädigung Lead">{{ $percent($round->lead_fee_percent) }}</x-foodpecker.fact>
                 <x-foodpecker.fact label="Vereinsbeitrag">{{ $percent($round->platform_fee_percent) }}</x-foodpecker.fact>
+                <x-foodpecker.fact label="Mengen anpassen">{{ $round->quantity_tolerance_percent > 0 ? 'bis ±'.$round->quantity_tolerance_percent.' %, damit Gebinde aufgehen' : 'nein, exakte Mengen bleiben' }}</x-foodpecker.fact>
+                @if (filled($round->delivery_address))
+                    <x-foodpecker.fact label="Lieferadresse"><span class="whitespace-pre-line">{{ $round->delivery_address }}</span></x-foodpecker.fact>
+                @endif
             </dl>
         </x-filament::section>
 

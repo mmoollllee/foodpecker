@@ -42,7 +42,7 @@ class SupplierOrders
 
         return Supplier::query()
             ->whereIn('id', Product::withTrashed()
-                ->whereIn('id', ProposalItem::query()->where('proposal_id', $round->chosen_proposal_id)->select('product_id'))
+                ->whereIn('id', ProposalItem::query()->where('proposal_id', $round->chosen_proposal_id)->where('is_dropped', false)->select('product_id'))
                 ->select('supplier_id'))
             ->orderBy('name')
             ->get();

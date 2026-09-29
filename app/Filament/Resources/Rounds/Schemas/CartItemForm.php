@@ -7,19 +7,25 @@ use App\Models\Group;
 use App\Models\PriceTier;
 use App\Models\Product;
 use App\Models\Round;
+use App\Services\Distribution\Demand;
+use App\Services\Distribution\PackageMix;
 use App\Services\Estimates\PriceEstimator;
 use App\Services\Money\Money;
+use App\Services\Rounds\WholePackageWish;
 use Closure;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Forms\Components\ToggleButtons;
 use Filament\Schemas\Components\Flex;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Support\Collection;
 use Illuminate\Support\HtmlString;
 
 /**
@@ -30,8 +36,9 @@ class CartItemForm
     /**
      * @param  Closure(Get): array<int|string, mixed>  $options  Product options, may be grouped by category.
      * @param  (Closure(Get): ?string)|null  $hint  Optional hint below the select, e.g. last time's quantity.
+     * @param  (Closure(): ?Round)|null  $round  Suggests whole packages for the amount of the chosen product.
      */
-    public static function productSelect(Closure $options, ?Closure $hint = null): Select
+    public static function productSelect(Closure $options, ?Closure $hint = null, ?Closure $round = null): Select
     {
         return Select::make('product_id')
             ->label('Produkt')
@@ -40,6 +47,7 @@ class CartItemForm
             ->preload()
             ->required()
             ->live()
+            ->afterStateUpdated(static::afterAmountChanged($round))
             ->helperText($hint)
             ->columnSpanFull();
     }
@@ -54,11 +62,14 @@ class CartItemForm
     }
 
     /**
-     * The kind of quantity and its inputs side by side in one row.
+     * The kind of quantity and its inputs side by side in one row — with
+     * the round also whether an exact amount comes in whole packages or
+     * stays exactly as it is.
      *
+     * @param  (Closure(): ?Round)|null  $round
      * @return array<int, mixed>
      */
-    public static function quantityFields(): array
+    public static function quantityFields(?Closure $round = null): array
     {
         return [
             Flex::make([
@@ -69,12 +80,75 @@ class CartItemForm
                     ->required()
                     ->inline()
                     ->live()
+                    ->afterStateUpdated(static::afterAmountChanged($round))
                     ->grow(false),
-                ...static::quantityInputs(),
+                ...static::quantityInputs($round),
             ])
                 ->from('sm')
                 ->columnSpanFull(),
+            ...($round !== null ? static::exactnessFields($round) : []),
         ];
+    }
+
+    /**
+     * Whole, unopened packages for an amount that fills them exactly — by
+     * default when that size is the cheapest per unit anyway — and, in a
+     * round with a tolerance, an exact amount that stays as it is.
+     *
+     * @param  Closure(): ?Round  $round
+     * @return array<int, Toggle>
+     */
+    private static function exactnessFields(Closure $round): array
+    {
+        return [
+            Toggle::make('whole_packages')
+                ->label(fn (Get $get): string => 'Ganz und ungeöffnet: '.static::describeWholePackages($get, $round()))
+                ->helperText(fn (Get $get): string => static::wholePackagesHelp($get, $round()))
+                ->visible(fn (Get $get): bool => static::wholePackageMix($get, $round()) !== null)
+                // Left out when the form was filled: the default for the amount.
+                ->afterStateHydrated(fn (Toggle $component, Get $get, mixed $state) => $component->state(
+                    $state === null ? static::suggestsWholePackages($get, $round()) : (bool) $state,
+                ))
+                ->live()
+                ->columnSpanFull(),
+            Toggle::make('exact_only')
+                ->label('Genau diese Menge')
+                ->helperText(fn (): string => 'Geht ein Gebinde nicht auf, passt die Runde exakte Mengen um bis zu ±'.$round()?->quantity_tolerance_percent.' % an — deine bleibt dann, wie sie ist.')
+                ->visible(fn (Get $get): bool => static::mode($get) === QuantityMode::Exact
+                    && ($round()?->quantity_tolerance_percent ?? 0) > 0
+                    && ! static::takesWholePackages($get, $round()))
+                ->live()
+                ->afterStateUpdated(fn (Get $get, Set $set) => static::dropUnfittingPackSize($get, $set, $round()))
+                ->columnSpanFull(),
+        ];
+    }
+
+    /**
+     * After the amount changed: whole packages as by default, and a chosen
+     * pack size only as long as it still meets the wish.
+     *
+     * @param  (Closure(): ?Round)|null  $round
+     */
+    private static function afterAmountChanged(?Closure $round): Closure
+    {
+        return function (Get $get, Set $set) use ($round): void {
+            $theRound = $round !== null ? $round() : null;
+
+            if ($theRound !== null) {
+                $set('whole_packages', static::suggestsWholePackages($get, $theRound));
+            }
+
+            static::dropUnfittingPackSize($get, $set, $theRound);
+        };
+    }
+
+    private static function dropUnfittingPackSize(Get $get, Set $set, ?Round $round): void
+    {
+        $tierId = (int) $get('preferred_price_tier_id');
+
+        if ($tierId > 0 && ! static::fittingPackSizes($get, $round)->contains('id', $tierId)) {
+            $set('preferred_price_tier_id', null);
+        }
     }
 
     /**
@@ -86,12 +160,13 @@ class CartItemForm
      *
      * @return array<int, TextInput>
      */
-    private static function quantityInputs(): array
+    private static function quantityInputs(?Closure $round): array
     {
         return [
             TextInput::make('exact_quantity')
                 ->label('Exakte Menge')
                 ->live(debounce: 600)
+                ->afterStateUpdated(static::afterAmountChanged($round))
                 ->numeric()
                 ->minValue(fn (Get $get): float => static::stepFor($get))
                 ->step(fn (Get $get): float => static::stepFor($get))
@@ -101,6 +176,7 @@ class CartItemForm
             TextInput::make('min_quantity')
                 ->label('Mindestens')
                 ->live(debounce: 600)
+                ->afterStateUpdated(static::afterAmountChanged($round))
                 ->numeric()
                 ->minValue(0)
                 ->step(fn (Get $get): float => static::stepFor($get))
@@ -110,6 +186,7 @@ class CartItemForm
             TextInput::make('max_quantity')
                 ->label('Höchstens')
                 ->live(debounce: 600)
+                ->afterStateUpdated(static::afterAmountChanged($round))
                 ->numeric()
                 ->minValue(fn (Get $get): float => static::stepFor($get))
                 ->gte('min_quantity')
@@ -121,24 +198,23 @@ class CartItemForm
     }
 
     /**
-     * Only asked for products with several pack sizes that can't be split,
-     * e.g. spaghetti in 250 g packs or 2 kg bags.
+     * Only asked for products with pack sizes that can't be split, e.g.
+     * spaghetti in 250 g packs or 2 kg bags — and only when more than one of
+     * them meets the wish: nobody wanting 0,25 to 0,5 kg picks a 2 kg bag.
+     *
+     * @param  (Closure(): ?Round)|null  $round  Its tolerance widens exact wishes.
      */
-    public static function preferredTierField(): Select
+    public static function preferredTierField(?Closure $round = null): Select
     {
         return Select::make('preferred_price_tier_id')
             ->label('Packungsgröße')
             ->placeholder('Automatisch passend zur Menge')
-            ->options(fn (Get $get): array => PriceTier::query()
-                ->where('product_id', (int) $get('product_id'))
-                ->orderBy('sort_order')
-                ->orderBy('package_amount')
-                ->get()
+            ->options(fn (Get $get): array => static::fittingPackSizes($get, $round ? $round() : null)
                 ->mapWithKeys(fn (PriceTier $tier): array => [$tier->id => $tier->label.' · '.$tier->formattedPrice()])
                 ->all())
-            ->visible(fn (Get $get): bool => static::hasSeveralIndivisiblePackSizes((int) $get('product_id')))
+            ->visible(fn (Get $get): bool => static::fittingPackSizes($get, $round ? $round() : null)->count() > 1)
             ->live()
-            ->helperText('Jede Packung geht ganz an eine Person — welche Größe hättest du gern?')
+            ->helperText('Jede Packung geht ganz an eine Person — welche Größe hättest du gern? Zur Wahl stehen die, die zu deiner Menge passen.')
             ->columnSpanFull();
     }
 
@@ -152,14 +228,16 @@ class CartItemForm
     public static function estimateHint(Closure $round, Closure $userId): Text
     {
         return Text::make(function (Get $get) use ($round, $userId): string {
-            $tenant = Filament::getTenant();
-            $product = Product::withTrashed()->visibleTo($tenant instanceof Group ? $tenant : null)->find((int) $get('product_id'));
+            $product = static::visibleProduct($get);
             [$min, $max] = static::wishedRange($get);
             $theRound = $round();
             $owner = $userId($get);
+            $whole = static::takesWholePackages($get, $theRound);
+
+            $tierId = $product?->isPortioned() ? null : (((int) $get('preferred_price_tier_id')) ?: null);
 
             $estimate = $product && $theRound && $owner && $max > 0
-                ? app(PriceEstimator::class)->estimateWish($theRound, $product, $owner, $min, $max, ((int) $get('preferred_price_tier_id')) ?: null)
+                ? app(PriceEstimator::class)->estimateWish($theRound, $product, $owner, $min, $max, $tierId, $whole)
                 : null;
 
             if ($estimate === null) {
@@ -170,10 +248,14 @@ class CartItemForm
                 ? Money::format($estimate['to'])
                 : Money::format($estimate['from']).' – '.Money::format($estimate['to']);
             $perUnit = $estimate['perUnit'] !== null
-                ? ' ('.number_format($estimate['perUnit'] / 100, 2, ',', '.').' € / '.$product->unitLabel().' bei der aktuellen Gesamtmenge der Gruppe)'
+                ? ' ('.number_format($estimate['perUnit'] / 100, 2, ',', '.').' € / '.$product->unitLabel().($whole ? ' für deine ganzen Gebinde)' : ' bei der aktuellen Gesamtmenge der Gruppe)')
                 : '';
 
-            return 'Voraussichtlich '.$price.' inkl. Beiträge'.$perUnit.' — Versand kommt nach den Rückmeldungen der Lieferanten dazu.';
+            $tolerance = $theRound->quantity_tolerance_percent > 0 && static::mode($get) === QuantityMode::Exact && ! $whole && ! $get('exact_only')
+                ? ' Geht ein Gebinde nicht auf, kann sich eine exakte Menge um bis zu ±'.$theRound->quantity_tolerance_percent.' % ändern.'
+                : '';
+
+            return 'Voraussichtlich '.$price.' inkl. Beiträge'.$perUnit.' — Versand kommt nach den Rückmeldungen der Lieferanten dazu.'.$tolerance;
         })
             ->visible(fn (Get $get): bool => (int) $get('product_id') > 0 && static::wishedRange($get)[1] > 0)
             ->columnSpanFull();
@@ -199,7 +281,7 @@ class CartItemForm
         $product = $productId > 0
             ? Product::withTrashed()
                 ->visibleTo($tenant instanceof Group ? $tenant : null)
-                ->with(['supplier', 'priceTiers'])
+                ->with(['supplier', 'priceTiers', 'groupPriceTiers'])
                 ->find($productId)
             : null;
 
@@ -211,6 +293,69 @@ class CartItemForm
                 'showPricing' => true,
             ])->render()
         );
+    }
+
+    /**
+     * The whole packages an exact amount comes in — for products that are
+     * weighed out.
+     */
+    private static function wholePackageMix(Get $get, ?Round $round): ?PackageMix
+    {
+        $product = static::visibleProduct($get);
+
+        return $round !== null && $product !== null && static::mode($get) === QuantityMode::Exact
+            ? app(WholePackageWish::class)->mixFor($round, $product, (float) $get('exact_quantity'))
+            : null;
+    }
+
+    private static function suggestsWholePackages(Get $get, ?Round $round): bool
+    {
+        $product = static::visibleProduct($get);
+
+        return $round !== null && $product !== null && static::mode($get) === QuantityMode::Exact
+            && app(WholePackageWish::class)->isSuggested($round, $product, (float) $get('exact_quantity'));
+    }
+
+    private static function takesWholePackages(Get $get, ?Round $round): bool
+    {
+        return (bool) $get('whole_packages') && static::wholePackageMix($get, $round) !== null;
+    }
+
+    /**
+     * E.g. "1 × 25 kg Sack, 1 × 5 kg abgepackt".
+     */
+    private static function describeWholePackages(Get $get, ?Round $round): string
+    {
+        return static::wholePackageMix($get, $round)?->describe() ?? '';
+    }
+
+    private static function wholePackagesHelp(Get $get, ?Round $round): string
+    {
+        $help = 'Du bekommst die Gebinde verschlossen, wie sie vom Lieferanten kommen, und zahlst genau ihren Preis — sonst wird deine Menge aus den Gebinden der Gruppe abgewogen.';
+        $mix = static::wholePackageMix($get, $round);
+        $product = static::visibleProduct($get);
+        $wholePackages = app(WholePackageWish::class);
+        $cheapest = $round !== null && $product !== null ? $wholePackages->cheapestOption($round, $product) : null;
+
+        if ($mix === null || $cheapest === null || $wholePackages->perUnit($mix) <= $wholePackages->perUnit($cheapest)) {
+            return $help;
+        }
+
+        return $help.' Das kostet mehr: '.$wholePackages->formatPerUnit($mix, $product).' statt '.$wholePackages->formatPerUnit($cheapest, $product).' ('.$cheapest->label.').';
+    }
+
+    /**
+     * Only products the current group may see — the id comes from form
+     * state and could be tampered with.
+     */
+    private static function visibleProduct(Get $get): ?Product
+    {
+        $productId = (int) $get('product_id');
+        $tenant = Filament::getTenant();
+
+        return $productId > 0
+            ? Product::withTrashed()->visibleTo($tenant instanceof Group ? $tenant : null)->with(['priceTiers', 'groupPriceTiers'])->find($productId)
+            : null;
     }
 
     /**
@@ -248,10 +393,33 @@ class CartItemForm
         return ($productId > 0 ? Product::withTrashed()->find($productId)?->portionSize() : null) ?? 0.01;
     }
 
-    private static function hasSeveralIndivisiblePackSizes(int $productId): bool
+    /**
+     * The pack sizes of a product that goes out in whole packages, whole
+     * packages of which can meet the wish — all of them until an amount is
+     * typed in.
+     *
+     * @return Collection<int, PriceTier>
+     */
+    private static function fittingPackSizes(Get $get, ?Round $round): Collection
     {
-        $product = $productId > 0 ? Product::withTrashed()->withCount('priceTiers')->find($productId) : null;
+        $product = static::visibleProduct($get);
 
-        return $product !== null && ! $product->isPortioned() && $product->price_tiers_count > 1;
+        if ($product === null || $product->isPortioned()) {
+            return collect();
+        }
+
+        [$min, $max] = static::wishedRange($get);
+        $tenant = Filament::getTenant();
+        $tiers = $product->tiersFor($tenant instanceof Group ? $tenant : null);
+
+        if ($max <= 0) {
+            return $tiers;
+        }
+
+        $wish = new Demand(0, $min, $max, adjustable: ! $get('exact_only'));
+
+        return $tiers
+            ->filter(fn (PriceTier $tier): bool => $wish->isMetBy((float) $tier->package_amount, $round?->quantityTolerance() ?? 0.0))
+            ->values();
     }
 }

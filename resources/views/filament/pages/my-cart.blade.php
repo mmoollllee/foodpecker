@@ -3,10 +3,12 @@
     use App\Enums\RoundPhase;
     use App\Models\CartItem;
     use App\Services\Money\Money;
+    use App\Services\Rounds\WholePackageWish;
 
     /** @var \App\Models\Round|null $round */
     /** @var \App\Services\Estimates\RoundEstimate|null $estimate */
     $userId = auth()->id();
+    $wholePackages = app(WholePackageWish::class);
 @endphp
 
 <x-filament-panels::page>
@@ -73,7 +75,11 @@
                                                 <div class="font-medium">{{ $item->product?->name }}</div>
                                                 <div class="text-xs text-gray-500">
                                                     <span class="sm:hidden">{{ $item->product?->supplier?->name }} ·</span>
-                                                    {{ $item->preferredTier?->label ?? $item->product?->packagingSummary() }}
+                                                    @if ($whole = $wholePackages->describe($round, $item))
+                                                        {{ $whole }}, ungeöffnet
+                                                    @else
+                                                        {{ $item->preferredTier?->label ?? $item->product?->packagingSummary() }}
+                                                    @endif
                                                 </div>
                                             </div>
                                             <div class="whitespace-nowrap tabular-nums sm:hidden">{{ $share > 0 ? '≈ '.Money::format($share) : '—' }}</div>

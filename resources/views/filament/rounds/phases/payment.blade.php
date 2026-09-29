@@ -4,7 +4,7 @@
 @endphp
 
 <x-foodpecker.phase-panel :round="$round" :phase="$phase">
-    Alle überweisen ihren Anteil an den Lead — außerhalb von Foodpecker. Der Lead hakt eingegangene Zahlungen ab; erst wenn alle bezahlt haben, geht die Bestellung raus.
+    Alle überweisen ihren Anteil an den Lead — außerhalb von Foodpecker. Der Lead hakt eingegangene Zahlungen ab, auch Teilbeträge. Bestellt werden kann schon vorher; offene Zahlungen bleiben bis zur Abholung sichtbar.
 
     <x-slot name="details">
         @include('filament.rounds.partials.payments', ['round' => $round])

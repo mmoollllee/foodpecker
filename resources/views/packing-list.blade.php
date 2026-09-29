@@ -79,9 +79,17 @@
                             <td class="check"><span class="box"></span></td>
                             <td>
                                 {{ $line['product'] }}
-                                <div class="muted">{{ $line['portioned'] ? 'aus '.$line['packages'] : $line['packages'] }}</div>
+                                <div class="muted">{{ match (true) { $line['whole'] => $line['packages'].', ungeöffnet', $line['portioned'] => 'aus '.$line['packages'], default => $line['packages'] } }}</div>
+                                @if ($line['note'])
+                                    <div class="muted">⚠️ {{ $line['note'] }}</div>
+                                @endif
                             </td>
-                            <td class="qty">{{ $quantity($line['quantity'], $line['unit']) }}</td>
+                            <td class="qty">
+                                {{ $quantity($line['quantity'], $line['unit']) }}
+                                @if (abs($line['quantity'] - $line['ordered']) > 0.0005)
+                                    <div class="muted">statt {{ $quantity($line['ordered'], $line['unit']) }}</div>
+                                @endif
+                            </td>
                         </tr>
                     @endforeach
                 </tbody>
@@ -107,10 +115,16 @@
                         <td>{{ $product['product'] }}</td>
                         <td>
                             {{ $quantity($product['total'], $product['unit']) }}
+                            @if (abs($product['total'] - $product['ordered']) > 0.0005)
+                                <span class="muted">(bestellt {{ $quantity($product['ordered'], $product['unit']) }})</span>
+                            @endif
                             <div class="muted">{{ $product['packages'] }}</div>
+                            @if ($product['note'])
+                                <div class="muted">⚠️ {{ $product['note'] }}</div>
+                            @endif
                         </td>
                         <td>
-                            {{ $product['shares']->map(fn (array $share): string => $share['name'].' '.$quantity($share['quantity'], $product['unit']))->implode(' · ') }}
+                            {{ $product['shares']->map(fn (array $share): string => $share['name'].' '.$quantity($share['quantity'], $product['unit']).($share['whole'] ? ' (ganz)' : ''))->implode(' · ') }}
                             @if ($product['leftover'] > 0.001)
                                 <div class="muted">übrig: {{ $quantity($product['leftover'], $product['unit']) }}</div>
                             @endif

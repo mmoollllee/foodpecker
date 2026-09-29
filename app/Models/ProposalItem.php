@@ -22,7 +22,10 @@ class ProposalItem extends Model
         'portion_size',
         'rounding_step',
         'packages_fixed',
+        'is_dropped',
         'total_price_cents',
+        'delivered_quantity',
+        'delivery_note',
         'notes',
     ];
 
@@ -32,7 +35,9 @@ class ProposalItem extends Model
             'portion_size' => 'decimal:3',
             'rounding_step' => 'decimal:3',
             'packages_fixed' => 'boolean',
+            'is_dropped' => 'boolean',
             'total_price_cents' => 'integer',
+            'delivered_quantity' => 'decimal:3',
         ];
     }
 
@@ -59,6 +64,32 @@ class ProposalItem extends Model
     public function votes(): HasMany
     {
         return $this->hasMany(ProposalVote::class);
+    }
+
+    /**
+     * Struck from the proposal: nothing is ordered, but everybody who
+     * ordered the product still decides on that.
+     */
+    public function isDropped(): bool
+    {
+        return (bool) $this->is_dropped;
+    }
+
+    /**
+     * Less arrived than was ordered — or the lead noted something about the
+     * delivery.
+     */
+    public function hasDeliveryCorrection(): bool
+    {
+        return $this->delivered_quantity !== null || filled($this->delivery_note);
+    }
+
+    /**
+     * What arrived of the position: all of it unless the lead noted less.
+     */
+    public function deliveredQuantity(): float
+    {
+        return $this->delivered_quantity !== null ? (float) $this->delivered_quantity : $this->totalQuantity();
     }
 
     public function isPortioned(): bool
@@ -113,6 +144,10 @@ class ProposalItem extends Model
     {
         $name = $this->product?->name ?? 'Eine Position';
 
+        if ($this->isDropped()) {
+            return null;
+        }
+
         if ($this->packages->isEmpty()) {
             return "{$name}: Es ist keine Gebindegröße lieferbar.";
         }
@@ -135,6 +170,26 @@ class ProposalItem extends Model
     {
         return $this->packages
             ->map(fn (ProposalItemPackage $package): string => $package->count.' × '.$package->label)
+            ->implode(', ') ?: '—';
+    }
+
+    /**
+     * The packages that are weighed out — without the ones that go to
+     * somebody whole.
+     */
+    public function describeSharedPackages(): string
+    {
+        $whole = [];
+
+        foreach ($this->allocations as $allocation) {
+            foreach ((array) $allocation->package_counts as $packageId => $count) {
+                $whole[(int) $packageId] = ($whole[(int) $packageId] ?? 0) + (int) $count;
+            }
+        }
+
+        return $this->packages
+            ->map(fn (ProposalItemPackage $package): ?string => ($count = $package->count - ($whole[$package->id] ?? 0)) > 0 ? $count.' × '.$package->label : null)
+            ->filter()
             ->implode(', ') ?: '—';
     }
 

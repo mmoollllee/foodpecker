@@ -52,11 +52,12 @@ class EditProfile extends ProfilePage
                 ->id('bank')
                 ->icon(Heroicon::OutlinedBanknotes)
                 ->schema([
-                    Text::make('Leitest du eine Runde, überweisen dir alle ihren Anteil. Mit deiner IBAN sehen sie in der Zahlungsphase Empfänger, Betrag und Verwendungszweck zum Kopieren.'),
+                    Text::make('Leitest du eine Runde, überweisen dir alle ihren Anteil. Mit deiner IBAN sehen sie in der Zahlungsphase Empfänger, Betrag und Verwendungszweck zum Kopieren — mit deinem PayPal.Me-Namen zahlen sie auf Wunsch per PayPal.'),
                     Grid::make(2)->schema([
                         UserFields::iban(),
                         UserFields::bankAccountHolder(),
                         UserFields::bic(),
+                        UserFields::paypalMe(),
                     ]),
                 ]),
         ];
@@ -73,7 +74,7 @@ class EditProfile extends ProfilePage
     {
         return [
             ...parent::mutateFormDataBeforeFill($data),
-            ...$this->getUser()->only(['iban', 'bic', 'bank_account_holder']),
+            ...$this->getUser()->only(['iban', 'bic', 'bank_account_holder', 'paypal_me']),
         ];
     }
 

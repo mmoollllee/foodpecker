@@ -32,7 +32,7 @@ class PriceEstimator
         $products = [];
 
         $cartItemsByProduct = $round->activeCartItems()
-            ->with(['product.priceTiers'])
+            ->with(['product.priceTiers', 'product.groupPriceTiers'])
             ->orderBy('id')
             ->get()
             ->groupBy('product_id');
@@ -51,6 +51,7 @@ class PriceEstimator
                 $options,
                 $product->portionSize(),
                 $product->unitLabel(),
+                tolerance: $round->quantityTolerance(),
             ));
         }
 
@@ -59,13 +60,17 @@ class PriceEstimator
 
     /**
      * What a wish would cost the person, fees included, with the wishes of
-     * everybody else in the round — the moment the amount is typed in.
+     * everybody else in the round — the moment the amount is typed in. The
+     * typed amount stays as typed; the round's tolerance only moves the
+     * others.
      *
-     * @return array{from: int, to: int, perUnit: float|null}|null Cents; per unit at the upper amount.
+     * @param  int|null  $preferredTierId  The pack size, for products that go out in whole packages anyway.
+     * @param  bool  $wholePackages  An exact amount of a product that is weighed out comes in unopened packages.
+     * @return array{from: int, to: int, perUnit: float|null}|null Cents; per unit at the upper amount — of the group's packages, or of the person's own whole packages.
      */
-    public function estimateWish(Round $round, Product $product, int $userId, float $min, float $max, ?int $preferredTierId = null): ?array
+    public function estimateWish(Round $round, Product $product, int $userId, float $min, float $max, ?int $preferredTierId = null, bool $wholePackages = false): ?array
     {
-        $product->loadMissing('priceTiers');
+        $product->loadMissing(['priceTiers', 'groupPriceTiers']);
 
         if ($product->priceTiers->isEmpty() || $max <= 0) {
             return null;
@@ -82,20 +87,28 @@ class PriceEstimator
             ->all();
 
         $distribution = fn (float $amount) => $this->distributor->distribute(
-            [...$others, new Demand($userId, $amount, $amount, $preferredTierId)],
+            [...$others, new Demand($userId, $amount, $amount, $preferredTierId, adjustable: false, wholePackages: $wholePackages)],
             $options,
             $product->portionSize(),
             $product->unitLabel(),
+            tolerance: $round->quantityTolerance(),
         );
 
         $upper = $distribution($max);
         $lower = $min === $max ? $upper : $distribution($min);
         $estimate = new RoundEstimate($round, []);
+        $mine = $upper->allocationFor($userId);
+
+        $perUnit = match (true) {
+            $product->isPortioned() && $mine !== null && $mine->packageCounts !== [] && $mine->allocatedQuantity > 0 => $mine->shareCents / $mine->allocatedQuantity,
+            $upper->totalQuantity() > 0 => $upper->totalPriceCents() / $upper->totalQuantity(),
+            default => null,
+        };
 
         return [
             'from' => $estimate->withFees($lower->allocationFor($userId)?->shareCents ?? 0),
-            'to' => $estimate->withFees($upper->allocationFor($userId)?->shareCents ?? 0),
-            'perUnit' => $upper->totalQuantity() > 0 ? $upper->totalPriceCents() / $upper->totalQuantity() : null,
+            'to' => $estimate->withFees($mine?->shareCents ?? 0),
+            'perUnit' => $perUnit,
         ];
     }
 

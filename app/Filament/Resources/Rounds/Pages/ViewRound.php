@@ -6,6 +6,7 @@ use App\Enums\RoundPhase;
 use App\Filament\Concerns\InteractsWithNotesAndDocuments;
 use App\Filament\Resources\Rounds\Pages\Concerns\InteractsWithCarts;
 use App\Filament\Resources\Rounds\Pages\Concerns\InteractsWithCatalogPrices;
+use App\Filament\Resources\Rounds\Pages\Concerns\InteractsWithDeliveryCorrections;
 use App\Filament\Resources\Rounds\Pages\Concerns\InteractsWithFulfillment;
 use App\Filament\Resources\Rounds\Pages\Concerns\InteractsWithLeadHandover;
 use App\Filament\Resources\Rounds\Pages\Concerns\InteractsWithNotifications;
@@ -38,6 +39,7 @@ class ViewRound extends ViewRecord
 {
     use InteractsWithCarts;
     use InteractsWithCatalogPrices;
+    use InteractsWithDeliveryCorrections;
     use InteractsWithFulfillment;
     use InteractsWithLeadHandover;
     use InteractsWithNotesAndDocuments;
@@ -72,7 +74,9 @@ class ViewRound extends ViewRecord
         'cartItems.user',
         'cartItems.product.supplier',
         'cartItems.product.priceTiers',
+        'cartItems.product.groupPriceTiers',
         'proposals.items.product.priceTiers',
+        'proposals.items.product.groupPriceTiers',
         'proposals.items.product.supplier',
         'proposals.items.packages',
         'proposals.items.allocations.user',

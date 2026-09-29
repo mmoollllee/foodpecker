@@ -17,8 +17,10 @@ use Illuminate\Support\Collection;
 /**
  * Drafts the mails a lead sends to suppliers — a price inquiry with the
  * expected quantities, a reminder if the answer is missing and the order
- * of the chosen proposal, each with the supplier's article numbers — so
- * nothing important is forgotten. The lead sends them from their own
+ * of the chosen proposal, each with the supplier's article numbers and the
+ * group's customer number — so nothing important is forgotten. For a
+ * supplier the group picks up at, they ask when the goods are ready
+ * instead of naming a delivery address. The lead sends them from their own
  * mailbox.
  */
 class SupplierMailComposer
@@ -31,7 +33,7 @@ class SupplierMailComposer
     public function suppliersFor(Round $round): Collection
     {
         $productIds = $round->activeCartItems()->pluck('product_id')
-            ->merge($round->chosenProposal?->items()->pluck('product_id') ?? [])
+            ->merge($round->chosenProposal?->items()->where('is_dropped', false)->pluck('product_id') ?? [])
             ->unique();
 
         return Supplier::query()
@@ -65,15 +67,23 @@ class SupplierMailComposer
      */
     private function priceInquiry(Round $round, Supplier $supplier, User $lead): array
     {
+        $selfPickup = $this->picksUp($round, $supplier);
+        $by = $round->expected_delivery?->format('d.m.Y');
+
         $body = [
             'Guten Tag,',
             '',
-            'wir sind die Einkaufsgemeinschaft „'.$round->group->name.'“ und möchten gemeinsam bei Ihnen bestellen. Für unsere aktuelle Sammelbestellung planen wir ungefähr folgende Mengen:',
+            'wir sind die Einkaufsgemeinschaft „'.$round->group->name.'“ und möchten gemeinsam bei Ihnen bestellen.'
+                .$this->customerNumberSentence($round, $supplier)
+                .' Für unsere aktuelle Sammelbestellung planen wir ungefähr folgende Mengen:',
             '',
             ...$this->demandLines($round, $supplier),
             '',
-            'Können Sie uns bitte Ihre aktuellen Preise für diese Gebinde sowie die Versandkosten nennen? Wir können die Gebindegrößen auch kombinieren.'
-                .($round->expected_delivery ? ' Eine Lieferung bis zum '.$round->expected_delivery->format('d.m.Y').' wäre ideal.' : ''),
+            ($selfPickup
+                ? 'Können Sie uns bitte Ihre aktuellen Preise für diese Gebinde nennen? Wir können die Gebindegrößen auch kombinieren und holen die Ware bei Ihnen ab.'
+                    .($by ? ' Abholen würden wir gern bis zum '.$by.'.' : '')
+                : 'Können Sie uns bitte Ihre aktuellen Preise für diese Gebinde sowie die Versandkosten nennen? Wir können die Gebindegrößen auch kombinieren.'
+                    .($by ? ' Eine Lieferung bis zum '.$by.' wäre ideal.' : '')),
             '',
             'Vielen Dank und viele Grüße',
             ...$this->signature($round, $lead),
@@ -93,7 +103,10 @@ class SupplierMailComposer
         $body = [
             'Guten Tag,',
             '',
-            'vor ein paar Tagen hatten wir Sie um Preise für unsere Sammelbestellung gebeten. Damit wir die Bestellung in der Gruppe abstimmen können, wären wir für eine kurze Rückmeldung zu Preisen und Versandkosten dankbar. Zur Erinnerung die Mengen:',
+            'vor ein paar Tagen hatten wir Sie um Preise für unsere Sammelbestellung gebeten.'.$this->customerNumberSentence($round, $supplier)
+                .' Damit wir die Bestellung in der Gruppe abstimmen können, wären wir für eine kurze Rückmeldung zu Preisen'
+                .($this->picksUp($round, $supplier) ? '' : ' und Versandkosten')
+                .' dankbar. Zur Erinnerung die Mengen:',
             '',
             ...$this->demandLines($round, $supplier),
             '',
@@ -115,6 +128,9 @@ class SupplierMailComposer
         $items = $this->orderedItemsFor($round, $supplier);
         $shipping = $round->chosenProposal?->shippingCentsFor($supplier->id) ?? 0;
         $shippingKnown = $round->chosenProposal?->hasShippingFor($supplier->id) ?? false;
+        $credit = $round->chosenProposal?->creditCentsFor($supplier->id) ?? 0;
+        $creditNote = $round->roundSuppliers()->where('supplier_id', $supplier->id)->value('credit_note');
+        $selfPickup = $this->picksUp($round, $supplier);
 
         $lines = $items->flatMap(fn (ProposalItem $item): Collection => $item->packages->map(fn (ProposalItemPackage $package): string => sprintf(
             '- %d × %s %s%s à %s = %s',
@@ -130,20 +146,26 @@ class SupplierMailComposer
             'Guten Tag,',
             '',
             'vielen Dank für Ihr Angebot. Für unsere Sammelbestellung „'.$round->title.'“ bestellen wir hiermit verbindlich (alle Preise brutto, inkl. MwSt. und ggf. Pfand):',
+            ...(($number = $this->customerNumber($round, $supplier)) !== null ? ['Unsere Kundennummer: '.$number] : []),
             '',
             ...$lines->values()->all(),
             '',
             'Warenwert laut Absprache: '.Money::format((int) $items->sum('total_price_cents')).' brutto'
                 .match (true) {
+                    $selfPickup => '.',
                     $shipping > 0 => ', zuzüglich Versandkosten von '.Money::format($shipping).'.',
                     $shippingKnown => ', versandkostenfrei wie besprochen.',
                     default => ', zuzüglich Versandkosten wie besprochen.',
                 },
+            ...($credit > 0 ? ['Abzüglich Ihrer Gutschrift von '.Money::format($credit).($creditNote ? ' ('.$creditNote.')' : '').'.'] : []),
             '',
-            'Lieferadresse:',
-            $round->pickup_location ?? '(bitte ergänzen)',
+            ...($selfPickup
+                ? ['Wir holen die Bestellung bei Ihnen ab — bitte sagen Sie uns, ab wann sie bereitsteht.']
+                : ['Lieferadresse:', $round->deliveryAddress() ?? '(bitte ergänzen)']),
             '',
-            'Bitte schicken Sie uns eine Bestellbestätigung mit dem voraussichtlichen Liefertermin und der Rechnung.',
+            $selfPickup
+                ? 'Bitte schicken Sie uns eine Bestellbestätigung und die Rechnung.'
+                : 'Bitte schicken Sie uns eine Bestellbestätigung mit dem voraussichtlichen Liefertermin und der Rechnung.',
             '',
             'Viele Grüße',
             ...$this->signature($round, $lead),
@@ -162,14 +184,14 @@ class SupplierMailComposer
      */
     private function demandLines(Round $round, Supplier $supplier): array
     {
-        return $this->demandFor($round, $supplier)->map(function (Collection $cartItems): string {
+        return $this->demandFor($round, $supplier)->map(function (Collection $cartItems) use ($round): string {
             /** @var Product $product */
             $product = $cartItems->first()->product;
             $unit = $product->unitLabel();
             $min = $cartItems->sum(fn (CartItem $item): float => $item->effectiveMin());
             $max = $cartItems->sum(fn (CartItem $item): float => $item->effectiveMax());
             $quantity = CartItem::formatRange($min, $max, $unit);
-            $packages = $product->priceTiers
+            $packages = $product->tiersFor($round->group_id)
                 ->map(fn (PriceTier $tier): string => $tier->label.($tier->article_number ? ' (Art.-Nr. '.$tier->article_number.')' : ''))
                 ->implode(', ');
 
@@ -185,7 +207,7 @@ class SupplierMailComposer
     private function demandFor(Round $round, Supplier $supplier): Collection
     {
         return $round->activeCartItems()
-            ->with('product.priceTiers')
+            ->with(['product.priceTiers', 'product.groupPriceTiers'])
             ->whereIn('product_id', Product::withTrashed()->where('supplier_id', $supplier->id)->select('id'))
             ->get()
             ->groupBy('product_id');
@@ -204,8 +226,31 @@ class SupplierMailComposer
 
         return $proposal->items()
             ->with(['product', 'packages'])
+            ->where('is_dropped', false)
             ->whereIn('product_id', Product::withTrashed()->where('supplier_id', $supplier->id)->select('id'))
             ->get();
+    }
+
+    private function customerNumber(Round $round, Supplier $supplier): ?string
+    {
+        $number = $supplier->accountFor($round->group)?->customer_number;
+
+        return filled($number) ? $number : null;
+    }
+
+    private function customerNumberSentence(Round $round, Supplier $supplier): string
+    {
+        $number = $this->customerNumber($round, $supplier);
+
+        return $number !== null ? ' Unsere Kundennummer bei Ihnen: '.$number.'.' : '';
+    }
+
+    /**
+     * Whether the group picks the goods up at the supplier.
+     */
+    private function picksUp(Round $round, Supplier $supplier): bool
+    {
+        return (bool) $supplier->accountFor($round->group)?->self_pickup;
     }
 
     /**

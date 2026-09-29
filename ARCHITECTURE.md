@@ -1,6 +1,7 @@
 # Foodpecker — Architektur
 
-> Stand: 2026-09-26 — Prototyp nach dem ersten Testlauf überarbeitet. Entscheidungen
+> Stand: 2026-09-29 — Prototyp nach dem ersten Testlauf und dem Nachstellen der
+> Bestellungen 4–6 der Lebensmittelkoop-Alb überarbeitet. Entscheidungen
 > sind dokumentiert, aber bewusst unterspezifiziert: lieber 80 % Lösung mit
 > klarer Begründung als 100 % Theorie ohne Code.
 
@@ -84,7 +85,8 @@ Gruppen dürfen dabei nicht kaputtgehen.
   ist — da sind Geld oder Ware unterwegs.
 - **Gelöscht** werden Runden (samt Warenkörben, Vorschlägen, Zahlungen, Notizen,
   Dokumenten und Verlauf), Mitgliedschaften, Einladungen und alles, was nur die
-  Gruppe sehen konnte: private Lieferanten/Produkte (mit Bild), Notizen,
+  Gruppe sehen konnte: private Lieferanten/Produkte (mit Bild), eigene
+  Gebinde (auch an geteilten Produkten, samt ihrer Preis-Historie), Notizen,
   Dokumente, Verlauf und Preis-Historie an privaten Einträgen. Dateien werden
   erst nach dem Commit entfernt.
 - **Bleiben** und gehören danach allen (`group_id = null`, bis eine andere
@@ -117,16 +119,17 @@ User ──┬──< GroupUser (pivot, role) >── Group ─< GroupInvitation
        │                                  │
        │                                  ├──< Supplier ──< Product ──< PriceTier (Gebindegröße)
        │                                  │    (group_id = Eigentümer, visibility, Product: soft deletes, portion_size)
+       │                                  ├──< SupplierAccount (Kundennummer, Selbstabholung — pro Gruppe und Lieferant)
        │                                  │
        │                                  └──< Round ──┬──< RoundParticipant (removed + Grund = ausgeschlossen)
        │                                               ├──< PickupDate (Zeitfenster von–bis)
-       └──< CartItem >──── Round                       ├──< RoundSupplier (angefragt, Rückmeldung, Versand, bestellt, angekommen)
+       └──< CartItem >──── Round                       ├──< RoundSupplier (angefragt, Rückmeldung, Versand, Gutschrift, bestellt, angekommen)
                                                        ├──< RoundPackagePrice (bestätigter Preis, lieferbar)
-                                                       ├──< OrderProposal (based_on → kopierter Vorschlag) ──< ProposalItem (ein Produkt)
+                                                       ├──< OrderProposal (based_on → kopierter Vorschlag) ──< ProposalItem (ein Produkt, gestrichen?, angekommen)
                                                        │                       ├─< ProposalItemPackage (Gebinde-Snapshot × Anzahl)
-                                                       │                       ├─< ProposalAllocation (Menge, von Hand?, eigene Packungen)
+                                                       │                       ├─< ProposalAllocation (Menge, von Hand? von wem?, eigene Packungen, angekommen)
                                                        │                       └─< ProposalVote
-                                                       ├──< Payment (pro Teilnehmer)
+                                                       ├──< Payment (pro Teilnehmer: Betrag, eingegangen, Erstattung)
                                                        ├──< Pickup  (pro Teilnehmer, gewähltes Zeitfenster)
                                                        └──< NotificationDraft
 
@@ -150,11 +153,13 @@ Artikelnummer, Mindestbestellmenge, Anzahl). Gelöschte Gebindegrößen machen
 alte Vorschläge nicht kaputt (`price_tier_id` wird dann `null`).
 
 **Lieferanten-Rückmeldung pro Runde**: `round_suppliers` merkt sich, wann der
-Lead angefragt hat, wann die Antwort kam und was der Versand kostet;
+Lead angefragt hat, wann die Antwort kam, was der Versand kostet und was der
+Lieferant gutschreibt (z. B. Pfandeimer, `credit_cents` + `credit_note`);
 `round_package_prices` hält bestätigte Preise (leer = Listenpreis) und nicht
 lieferbare Gebinde. Beides gilt für alle Entwürfe der Runde
-(`RoundPriceBook`); freigegebene Vorschläge behalten ihren Stand — auch den
-Versand pro Lieferant (`order_proposals.shipping_by_supplier`). Steht die
+(`RoundPriceBook`); freigegebene Vorschläge behalten ihren Stand — auch Versand
+und Gutschrift pro Lieferant (`order_proposals.shipping_by_supplier`,
+`credit_by_supplier`). Steht die
 finale Bestellung, übernimmt `CatalogPrices` die bestätigten Preise auf
 Wunsch ins Sortiment — vorher würde das den Unterschied zum Listenpreis
 verwischen, den die Benachrichtigung zur Abstimmung zeigt. Nach der
@@ -168,11 +173,18 @@ vergleicht beide pro Produkt (Gebinde, Preise, Mengen pro Person), dazu
 Versand und Summen pro Person.
 
 **Bankverbindung**: IBAN, Kontoinhaber und BIC stehen am Benutzer
-(`users.iban` ohne Leerzeichen, geprüft mit `App\Rules\Iban`). Wer an einen
-Lead zahlt, sieht sie in der Zahlungsphase mit Betrag und Verwendungszweck zum
-Kopieren. Einen GiroCode gibt es bewusst nicht mehr: Die meisten öffnen die
-Runde auf dem Handy, mit dem sie auch überweisen — scannen lässt er sich dort
-nicht.
+(`users.iban` ohne Leerzeichen, geprüft mit `App\Rules\Iban`), dazu optional
+ein PayPal.Me-Name (`users.paypal_me`, auch aus einem eingefügten Link
+gelesen). Wer an einen Lead zahlt, sieht sie in der Zahlungsphase mit Betrag
+und Verwendungszweck zum Kopieren, mit PayPal.Me als Link
+`paypal.me/<name>/<betrag>EUR`. Einen GiroCode gibt es bewusst nicht mehr: Die
+meisten öffnen die Runde auf dem Handy, mit dem sie auch überweisen — scannen
+lässt er sich dort nicht.
+
+**Konto beim Lieferanten**: Kundennummer und „wir holen selbst ab“ gehören der
+Gruppe, nicht dem Lieferanten — bei geteilten Lieferanten hat jede Gruppe ihre
+eigene (`supplier_accounts`, `Supplier::accountFor($group)`). Owner und
+Moderatoren pflegen sie auf der Lieferanten-Seite.
 
 ---
 
@@ -184,7 +196,7 @@ Modell darstellbar sein.
 |---|---|
 | `products.unit` | Basiseinheit (`ProductUnit`) |
 | `products.portion_size` | Portionsgröße beim Aufteilen, z. B. 0,5 kg oder 1 Glas — `null` heißt: nur ganze Packungen |
-| `price_tiers` | 1..n Gebindegrößen: `label`, `package_amount`, `price_cents` (pro Gebinde), `min_order_packages`, `article_number`, `sort_order` |
+| `price_tiers` | 1..n Gebindegrößen: `label`, `package_amount`, `price_cents` (pro Gebinde), `min_order_packages`, `article_number`, `sort_order`, `group_id` (nur für diese Gruppe, sonst Katalog) |
 
 Die frühere Auswahl „Verpackungs-Logik“ und der „Geschätzte Preis pro
 Standard-Gebinde“ sind entfallen: Sie wirkten auf keine Berechnung bzw.
@@ -199,6 +211,28 @@ abzählen“ oder „Nur ganze Packungen“.
 | 3 Senf-Palette          | 1 Glas        | 12er-Karton |
 | 4a Spaghetti 250 g/2 kg | —             | 2 Größen, jede Person bekommt ganze Packungen |
 | 4b Spirelli 5 kg Karton | 0,1 kg        | 1 Größe |
+
+**Abpacken beim Lieferanten** wird als eigenes Gebinde abgebildet: Der
+OBEG-Katalog (`ObegHohenloheSeeder`, für bestehende Kataloge die Migration
+`add_repacked_packages_to_obeg_catalog`) bietet zu jedem 25-kg-Sack „10 kg
+abgepackt“ und „5 kg abgepackt“ zum Sackpreis plus Abpackaufschlag (netto 36
+bzw. 40 Cent/kg laut Preisliste); Sackware wird auf 100 g genau verteilt. So
+kann der Mixer einen Sack mit abgepackten Gebinden ergänzen.
+
+**Eigene Gebinde einer Gruppe** (`price_tiers.group_id`): Sondergrößen, die
+eine Gruppe mit dem Lieferanten abgesprochen hat (die Lebensmittelkoop Alb z. B.
+„2,5 kg abgepackt“ bei OBEG). `Product::priceTiers()` liefert nur die des
+Katalogs — damit bleibt alles, was keine Gruppe kennt (Produktformular,
+Tabellen, Katalog-Verlauf, andere Gruppen), unverändert; `groupPriceTiers()`
+die aller Gruppen, `tiersFor($group)` Katalog plus eigene. Mit der Gruppe
+rechnen: `RoundPriceBook` (damit Mixer, Verteiler, Schätzung, ganze Gebinde),
+`SupplierFeedback::packagesFor()`, die Preisanfrage, „Gebinde festlegen“,
+`CartService` (bevorzugte Größe) und die Produktkarte („nur eure Gruppe“).
+Gepflegt werden sie auf der Produktseite („Eigene Gebinde“, `GroupPackages`,
+Berechtigung `product:packages` — Owner und Moderatoren, auch bei Produkten
+anderer Gruppen); geänderte Preise übernimmt `CatalogPrices` für die eigene
+Gruppe. Sie schreiben nichts in den Verlauf des Produkts, und ihre
+Preisbeobachtungen sehen nur die eigene Gruppe.
 
 **Gebinde kombinieren** (`PackageMixer`): Gesucht wird die Kombination mit dem
 niedrigsten Preis pro Einheit, deren Menge zwischen der Summe der
@@ -226,6 +260,22 @@ und `PackageOption`s (Gebindegröße mit bestätigtem oder Listenpreis).
 
 **In Portionen** (Portionsgröße gesetzt):
 
+0. **Ganze Gebinde** zuerst: Ein exakter Wunsch „ganz und ungeöffnet“
+   (`cart_items.whole_packages` → `Demand::$wholePackages`) bekommt die
+   günstigste Kombination lieferbarer Größen reserviert, die die Menge genau
+   füllt — 30 kg als 1 × 25 kg Sack + 1 × 5 kg abgepackt
+   (`Distributor::wholePackageCounts()` mit `PackageMixer::exact()`, bei
+   gleichem Preis weniger Packungen). Mindestens ein Gebinde muss größer als
+   eine Portion sein, sonst ist „ganz“ dasselbe wie abgezählt. Zuteilung mit
+   `package_counts`, Preis genau dieser Gebinde. Erreichen die ganzen Gebinde
+   einer Größe zusammen deren Mindestbestellmenge nicht, wird ohne diese Größe
+   neu kombiniert; bei festgelegten Anzahlen zählt nur, was noch da ist (in
+   Warenkorb-Reihenfolge). Bleibt keine Kombination, wird der Wunsch wie ein
+   exakter Wunsch mit `adjustable = false` aufgeteilt, mit Hinweis an der
+   Position. Die Kombination entsteht erst beim Verteilen — nicht lieferbare
+   Größen oder bestätigte Preise ändern sie also mit. Alles Weitere gilt nur
+   für die übrigen Wünsche und Gebinde; die Positions-Gebinde sind reservierte
+   plus gemischte.
 1. Gebinde-Mix für die Summe der Wünsche bestimmen (oder die von Hand
    festgelegten Anzahlen nehmen). Von Hand gesetzte Mengen zählen dabei als
    exakter Wunsch.
@@ -241,13 +291,40 @@ und `PackageOption`s (Gebindegröße mit bestätigtem oder Listenpreis).
 5. Was niemand innerhalb seines Maximums will, bleibt als **Überhang** übrig
    und wird mitbezahlt. Mehr von Hand verteilt als bestellt ist eine
    **Fehlmenge** — dann kann der Vorschlag nicht zur Abstimmung.
-6. Alle zahlen denselben Mischpreis: Die Preisanteile werden cent-genau
-   proportional zu den Mengen verteilt.
+6. Alle, die abgewogen bekommen, zahlen denselben Mischpreis: Die
+   Preisanteile werden cent-genau proportional zu den Mengen verteilt — der
+   Überhang also nur unter ihnen, nicht unter denen mit ganzen Gebinden.
 
 **Ganze Packungen** (keine Portionsgröße): Jede Person bekommt die Packungen,
 die zu ihrem Wunsch passen (bevorzugte Größe aus dem Warenkorb oder die
-günstigste Kombination) und zahlt genau diese. Mindestbestellmengen gelten
+günstigste Kombination) und zahlt genau diese. Bevorzugt werden kann nur eine
+Größe, von der eine ganze Zahl Packungen im Wunsch liegt — bei exakten Mengen
+samt Toleranz der Runde (`Demand::isMetBy()`); Formular und `CartService`
+bieten bzw. nehmen nur solche, der `Distributor` übergeht eine unpassende
+(z. B. nach geänderter Toleranz) mit Hinweis. Mindestbestellmengen gelten
 für die ganze Bestellung; zusätzliche Packungen werden anteilig mitbezahlt.
+
+**Toleranz der Runde** (`rounds.quantity_tolerance_percent`, z. B. 20): Passen
+die Wünsche nicht in ganze Gebinde, macht der `Distributor` aus exakten
+Wünschen Spannen von ±Toleranz (in ganzen Portionen, nie unter eine Portion)
+und sucht die Gebinde neu — mit den ursprünglichen Wünschen als Ziel: Unter
+Kombinationen mit gleichem Preis pro Einheit gewinnt die, die ihnen am
+nächsten liegt (`PackageMixer::best(..., target:)`). Die Menge wird dann im
+Verhältnis zu den Wünschen verteilt. Passen die Wünsche, bleibt alles exakt.
+Spannen, Handmengen, ganze Gebinde, Wünsche mit „Genau diese Menge“
+(`cart_items.exact_only` → `Demand::$adjustable = false`) und gerade
+eingetippte Wünsche (`estimateWish()`) wandern nicht.
+
+**Ganze Gebinde im Warenkorb** (`WholePackageWish`): `mixFor()` liefert für
+eine exakte Menge einer Portionsware dieselbe Kombination wie der
+`Distributor`, mit den Preisen der Runde. `isSuggested()` ist wahr, wenn sie
+pro Einheit (auf ganze Cent gerundet) nicht teurer ist als die günstigste
+lieferbare Größe — dann ist „Ganz und ungeöffnet“ vorausgewählt; sonst zeigt
+das Formular den Aufpreis pro Einheit. `CartService` nimmt `whole_packages`
+(fehlt es, gilt die Vorauswahl; wahr ohne passende Kombination ist ein
+Fehler) und `exact_only` (fehlt es, bleibt der alte Wert); Spannen werden
+immer abgewogen. `preferred_price_tier_id` gibt es nur noch für Produkte, die
+ohnehin in ganzen Packungen ausgegeben werden.
 
 **Diese Version ist explizit nicht optimal** — deterministisch,
 nachvollziehbar, getestet. Der Vorschlagende korrigiert Mengen, Gebinde und
@@ -255,7 +332,27 @@ Rundung pro Position (`ProposalBuilder::setAllocation()`,
 `setPackageCounts()`, `setRounding()`); Handkorrekturen bleiben bei jeder
 Neuberechnung erhalten, auch beim Ausschluss einer Person.
 
-Tests in `tests/Feature/Distribution/` und `tests/Feature/Proposals/ProposalBuilderTest.php`.
+- **Anteile ohne Wunsch**: `setAllocation()` gibt auch Personen etwas, die das
+  Produkt nicht im Warenkorb haben (Mitglieder der Gruppe, nicht
+  ausgeschlossen) — etwa den Rest eines Sacks. Sie gehen als Handmenge in die
+  Verteilung ein, werden Teilnehmer der Runde und stimmen über die Position
+  mit; ohne Menge verschwinden sie wieder. `addProduct()` nimmt ein Produkt
+  auf, das niemand bestellt hat, mit so einem Anteil.
+- **Streichen**: `setDropped()` markiert eine Position (`proposal_items.is_dropped`):
+  keine Gebinde, alle Mengen 0, aber alle Besteller bleiben Betroffene und
+  stimmen ab. Die Markierung übersteht jede Neuberechnung; setzt der Lead alle
+  Besteller von Hand auf 0, wird die Position ebenfalls gestrichen. Gestrichene
+  Positionen fehlen in Bestellmails, Lieferanten-Haken und Packliste und gelten
+  im Versionsvergleich als entfallen.
+- **Selbst anpassen** (`ShareAdjustment`): In der Anpassung ändert jede Person
+  ihren eigenen Anteil im Entwurf des Leads — nur, wenn danach weniger übrig
+  bleibt oder fehlt als vorher (`overhang + shortfall` sinkt, gerechnet mit
+  der echten Neuberechnung in einer Transaktion). `proposal_allocations.adjusted_by_user_id`
+  merkt sich, wer eine Handmenge gesetzt hat; die eigene Anpassung lässt sich
+  immer zurücknehmen.
+
+Tests in `tests/Feature/Distribution/`, `tests/Feature/Proposals/ProposalBuilderTest.php`
+und `tests/Feature/Proposals/ShareAdjustmentTest.php`.
 
 ---
 
@@ -271,12 +368,32 @@ Komponenten:
 - **Warenwert** = Σ der Positionen (Gebinde × bestätigter Preis)
 - **Versand** pro Lieferant (`shipping_by_supplier`), verteilt im Verhältnis
   zum Warenwert, den jemand von diesem Lieferanten bekommt
+- **Gutschrift** pro Lieferant (`credit_by_supplier`, z. B. Pfand für
+  zurückgegebene Eimer), genauso verteilt und abgezogen
 - **Lead-Honorar** = `Σ warenwert × lead_fee_percent` → anteilig zu den Bestellsummen
 - **Vereinsbeitrag** = `Σ warenwert × platform_fee_percent`, Default 1 %
-- **Aufrund-Spende**: In der Zahlungsphase rundet jede Person ihren eigenen
-  Anteil auf volle 1 € oder 10 € auf oder wählt einen eigenen Gesamtbetrag
-  (`RoundUpDonation`). Der Lead sieht, was er insgesamt an den Verein
-  weiterleitet (Vereinsbeitrag + Spenden).
+- **Aufrund-Spende**: Solange bezahlt wird (Zahlung bis Abholung) rundet jede
+  Person ihren eigenen offenen Anteil auf volle 1 € oder 10 € auf oder wählt
+  einen eigenen Gesamtbetrag (`RoundUpDonation`). Der Lead sieht, was er
+  insgesamt an den Verein weiterleitet (Vereinsbeitrag + Spenden).
+
+**Zahlungen** (`Payment`): `amount_cents` + Spende ist der Anteil,
+`refund_cents` zieht Ware ab, die nicht ankam (`dueCents()`). Der Lead trägt
+beim Abhaken ein, was insgesamt eingegangen ist (`paid_cents`,
+`recordTransfer()`): reicht es, ist die Zahlung bezahlt, sonst bleibt der Rest
+offen (`outstandingCents()`). Wer schon bezahlt hat und dann eine Erstattung
+bekommt, dem schuldet der Lead sie, bis er sie abhakt (`refundOwedCents()`,
+`refunded_at`). Etwas zu viel Überwiesenes ist keine Erstattung.
+
+**Lieferdifferenzen** (`DeliveryCorrections`, ab der Bestellung bis nach dem
+Abschluss): Der Lead trägt pro Position der finalen Bestellung ein, was
+ankam, und eine Notiz (`proposal_items.delivered_quantity`, `delivery_note`).
+Was fehlt, geht zuerst vom Überhang ab, der Rest anteilig in Portionen
+(bei ganzen Packungen in der kleinsten Packung) von allen, die etwas bekommen
+(`proposal_allocations.delivered_quantity`); pro Person lässt es sich ändern,
+ohne mehr auszugeben, als ankam. Erstattet wird der Preis der fehlenden Ware
+plus Lead-Honorar und Vereinsbeitrag darauf — der Versand war trotzdem fällig.
+Packliste und „Meine Bestellungen“ zeigen, was tatsächlich da ist.
 
 Rundung: Prozente über Basispunkte (`intdiv`), Rundungsreste an den letzten
 Teilnehmer — reproduzierbar, kein Floating-Point. Zahlungen und Abholungen
@@ -413,7 +530,7 @@ draft → shopping → negotiating → finalizing → payment → ordering → d
 | negotiating    | finalizing       | Lead           | „Zur Abstimmung stellen“: der Entwurf des Leads geht ohne Fehlmenge zur Abstimmung (sonst mind. 1 freigegebener Vorschlag) |
 | finalizing     | negotiating      | Lead           | Rücksprung; eine gewählte finale Bestellung wird aufgehoben |
 | finalizing     | payment          | Lead           | **einstimmiger** Vorschlag als finale Bestellung gewählt — „Als finale Bestellung wählen“ wechselt gleich mit |
-| payment        | ordering         | Lead           | **alle Zahlungen bezahlt oder erlassen** |
+| payment        | ordering         | Lead           | finale Bestellung gewählt — offene Zahlungen sind nur ein Hinweis und lassen sich bis zur Abholung abhaken |
 | ordering       | delivery         | Lead           | manuell, sobald die Bestellung bei den Lieferanten raus ist |
 | delivery       | pickup           | Lead           | manuell, sobald Ware da — mind. 1 Abholtermin |
 | pickup         | completed        | Lead           | manuell |
@@ -454,6 +571,15 @@ Die fachliche Regel steht in [`docs/concept.md`](docs/concept.md) (Abschnitt
   alle Positionen angenommen sind und keine ausgeschlossene Person darin noch
   etwas bekommt. Liefert außerdem, wer noch fehlt und wer mit welcher
   Begründung blockiert.
+- **Stimmen gelten weiter** (`VoteBook`): Eine Stimme zählt für jeden
+  Vorschlag der Runde, der der Person dieselbe Menge gibt (bei ganzen
+  Packungen dieselben Packungen — auch bei Portionsware, die ganz statt
+  abgewogen kommt, oder umgekehrt) und höchstens 1 Cent mehr kostet — auch für
+  Vorschläge, die erst später entstehen. Gab jemand zur selben Menge mehrere
+  Stimmen ab, zählt die letzte (Daumen hoch wie runter). Eigene Stimmen am
+  Vorschlag gehen immer vor. Die Oberfläche zeigt übernommene Stimmen als
+  „übernommen“ mit dem Vorschlag, aus dem sie stammen. So müssen nach einer
+  neuen Version nur die neu abstimmen, deren Anteil sich geändert hat.
 - `ProposalWorkflow` kapselt die Zustandswechsel: freigeben (nur Entwürfe mit
   Positionen und ohne Fehlmenge), zurückziehen, abstimmen (nur freigegebene
   Vorschläge, nur aktive Teilnehmer, 👎 nur mit Begründung), wählen (nur
@@ -515,12 +641,18 @@ Oberfläche weist darauf hin. Produktiv per `MAIL_MAILER=smtp`; prüfen mit
 formuliert pro Lieferant die **Preisanfrage** (erwartete Mengen, Gebinde mit
 Artikelnummern, Wunsch-Liefertermin), das **Nachfassen**, wenn die Antwort
 ausbleibt, und die **Bestellung** (Gebinde der finalen Bestellung mit
-Artikelnummern, bestätigten Preisen, Versand und Lieferadresse). In der
+Artikelnummern, bestätigten Preisen, Versand, Gutschrift und Lieferadresse —
+`rounds.delivery_address`, sonst der Abholort; gestrichene Positionen fehlen).
+Alle drei nennen die Kundennummer der Gruppe beim Lieferanten. Holt die Gruppe
+selbst ab, fragen sie nach dem Abholtermin statt nach Versand und nennen keine
+Lieferadresse; die Lieferphase sagt dann „abgeholt“ statt „angekommen“. In der
 Anpassung öffnet „Anfrage öffnen“ die Mail mit einem Klick im Mailprogramm und
 vermerkt den Lieferanten als angefragt; „Text anpassen“ zeigt sie vorher an.
 Die Plattform verschickt nichts an Dritte, Antworten landen direkt beim Lead.
 Die Rückmeldung trägt der Lead auf der Lieferanten-Karte ein
-(`SupplierFeedback::record()`); alle Entwürfe rechnen sich danach neu.
+(`SupplierFeedback::record()`); alle Entwürfe rechnen sich danach neu. Die
+Karte zeigt zuerst nur die Gebinde, die der Entwurf bestellt oder zu denen es
+schon eine Rückmeldung gibt — die übrigen auf Klick.
 
 ---
 
@@ -585,13 +717,14 @@ app/
 │   │                             DistributionResult, AllocationLine
 │   ├── Estimates/                PriceEstimator, RoundEstimate, ProductEstimate
 │   ├── Money/                    Money, OrderCalculator
-│   ├── Proposals/                ProposalBuilder, ProposalWorkflow, ProposalComparison
-│   │                             (+ ProposalChanges, ItemChange)
+│   ├── Proposals/                ProposalBuilder, ProposalWorkflow, ProposalComparison,
+│   │                             ShareAdjustment (+ ProposalChanges, ItemChange)
 │   ├── Rounds/                   PhaseTransitioner, ConsensusChecker, ParticipantExclusion,
 │   │                             LeadHandover, CartService, OrderHistory, RoundUpDonation,
 │   │                             PriceObservationRecorder, SupplierFeedback, RoundPriceBook,
-│   │                             SupplierOrders, CatalogPrices, PackingList
-│   ├── Groups/                   GroupDissolution, GroupMembership, OwnerTransfer
+│   │                             SupplierOrders, CatalogPrices, PackingList, VoteBook,
+│   │                             DeliveryCorrections
+│   ├── Groups/                   GroupDissolution, GroupMembership, GroupPackages, OwnerTransfer
 │   ├── Invitations/              GroupInvitationService
 │   └── Notifications/            DraftBuilder, DraftSender, SupplierMailComposer
 ├── Filament/
@@ -627,11 +760,15 @@ an einer Stelle:
   Person und Produkt stehen dabei —, Anpassung die Lieferanten-Karten
   (anfragen, nachfassen, Rückmeldung eintragen) und den Entwurfs-Editor
   (`partials/draft-editor.blade.php`: pro Lieferant und Produkt die Gebinde,
-  Mengen pro Person zum Ändern, Rundung, Abweichung zur Schätzung),
+  Mengen pro Person zum Ändern, Rundung, Abweichung zur Schätzung, Person
+  hinzufügen, Streichen, Produkt aufnehmen) — allen anderen zeigt sie, wo
+  Gebinde noch nicht aufgehen, mit „Dazunehmen“/„Menge anpassen“,
   Bestätigung die Vorschläge, Zahlung die Zahlungen mit der Bankverbindung zum
-  Kopieren, Bestellung die Bestellliste je Lieferant mit vorformulierter Mail
-  und dem Haken „bestellt“, Lieferung die Haken „angekommen“, Abholung
-  Abholort, Zeitfenster und wer schon abgeholt hat. Ab der Lieferung gibt es
+  Kopieren (Teilbeträge, Erstattungen, PayPal), Bestellung die Bestellliste je
+  Lieferant mit vorformulierter Mail und dem Haken „bestellt“, Lieferung die
+  Haken „angekommen“, Abholung Abholort, Zeitfenster und wer schon abgeholt
+  hat. Ab der Bestellung stehen darunter offene Zahlungen und die
+  Lieferdifferenzen (`partials/delivery-corrections.blade.php`). Ab der Lieferung gibt es
   die Packliste zum Drucken (`/runden/{round}/packliste`,
   `PackingListController`, `PackingList`). „Weiter zu …“ (bei Entwürfen
   „Bestellrunde starten“, in der Anpassung „Zur Abstimmung stellen“) steht
@@ -710,6 +847,32 @@ Seeder bewusst keine Demo-Daten mit bekannten Passwörtern an):
 
 **Login**: `marie@foodpecker.test` / `password` (lokal vorausgefüllt), für die
 Anpassung `linus@foodpecker.test`.
+
+Dazu die **Lebensmittelkoop Alb** (`KoopAlbSeeder`, nur lokal und nicht in
+Tests, die alles seeden): 33 Mitglieder mit ihren Vornamen (Familien und
+Nachnamen neutralisiert, Kontaktdaten erfunden), die öffentlichen OBEG-Produkte
+und vier eigene Lieferanten mit Kundennummern. Die Bestellungen Nr. 4–6 aus den
+Tabellen der Koop (`KoopAlbOrders`: Wunschmengen, angepasste Mengen, Nettopreise
+und die dafür genannten Gebindegrößen) laufen über die App-Dienste durch —
+Warenkörbe, Rückmeldungen der Lieferanten mit den damaligen Preisen (für
+die Gebindegrößen, die die Tabelle nennt; die eigenen Lieferanten haben nur
+diese, Sölls Hof verkauft lose), die angepasste Tabelle als Handmengen (auch
+Reste für Leute ohne Bestellung, gestrichene Produkte), einstimmige
+Abstimmung, Zahlungen samt Aufrunden, Bestellung, Lieferung, Abholung —
+jeweils zum damaligen Datum (`Carbon::setTestNow()`), damit Aktivitäten,
+Preisverlauf und „Meine Bestellungen“ stimmen. Die Mengen stimmen exakt: Wo
+die Koop feiner abgewogen hat als der Katalog heute portioniert (1,75 kg
+Quinoa), ist die Portion während der Runde so fein wie alle ihre Mengen —
+still gespeichert und danach zurückgesetzt, die Positionen behalten sie.
+Die 2,5-kg-Beutel, die die Koop mit OBEG abgesprochen hat, sind ihre eigenen
+Gebinde (38 Cent/kg Aufschlag laut ihren Tabellen). Abpackzuschläge zahlen die
+Mitglieder erst ab Nr. 6, wie in den Tabellen. Die Beträge stimmen in Nr. 4
+auf ±20 Cent, in Nr. 6 auf wenige Euro; in Nr. 5 bleibt eine Abweichung, weil
+die Koop pro kg abrechnete und krumme Mengen (12,5 kg Penne, die es nur im
+10-kg-Sack gibt) aus ihrem Bestand nahm — Foodpecker bestellt ganze Gebinde,
+der Rest bleibt übrig und wird mitbezahlt. Login `janos@koop-alb.test` (Lead). Bestellung
+Nr. 1 enthält nur Gesamtmengen, Nr. 2 und 3 sind nicht übernommen; die
+Pfand-Gutschriften fehlen, weil ihre Beträge in den Unterlagen nicht stehen.
 
 ---
 

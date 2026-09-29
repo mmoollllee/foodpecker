@@ -683,3 +683,85 @@ it('never puts a participant\'s counter-draft up for a vote', function () {
 
     expect($counterDraft->fresh()->status)->toBe(ProposalStatus::Draft);
 });
+
+it('keeps the rest of a partly paid share open until it came in', function () {
+    chooseAsFinalOrder($this->round, $this->proposal, RoundPhase::Ordering);
+    $payment = Payment::create(['round_id' => $this->round->id, 'user_id' => $this->anna->id, 'amount_cents' => 36057]);
+
+    actingInGroup($this->lead, $this->group);
+    $page = Livewire::test(ViewRound::class, ['record' => $this->round->id]);
+
+    $page->callAction(TestAction::make('markPayment')->arguments(['payment' => $payment->id]), data: ['paid_cents' => '340,00']);
+
+    expect($payment->fresh()->status)->toBe(PaymentStatus::Pending)
+        ->and($payment->fresh()->outstandingCents())->toBe(2057);
+
+    $page->callAction(TestAction::make('markPayment')->arguments(['payment' => $payment->id]));
+
+    expect($payment->fresh()->status)->toBe(PaymentStatus::Paid)
+        ->and($payment->fresh()->paidCents())->toBe(36057);
+});
+
+it('offers the lead\'s PayPal link with the open amount to whoever still pays', function () {
+    $this->lead->update(['paypal_me' => 'LeaLead']);
+    chooseAsFinalOrder($this->round, $this->proposal, RoundPhase::Payment);
+    Payment::create(['round_id' => $this->round->id, 'user_id' => $this->anna->id, 'amount_cents' => 1545]);
+
+    actingInGroup($this->anna, $this->group);
+
+    Livewire::test(ViewRound::class, ['record' => $this->round->id])
+        ->assertSee('https://paypal.me/LeaLead/15.45EUR');
+});
+
+it('lets participants top up a package of the lead\'s draft, but not make it worse', function () {
+    CartItem::query()->where('user_id', $this->ben->id)->delete();
+    app(ProposalBuilder::class)->recalculate($this->proposal);
+
+    actingInGroup($this->ben, $this->group);
+
+    Livewire::test(ViewRound::class, ['record' => $this->round->id])
+        ->assertSee('Hilf mit, dass die Gebinde aufgehen')
+        ->callAction(TestAction::make('adjustShare')->arguments(['item' => $this->item->id]), data: ['quantity' => '6'])
+        ->assertNotified('Menge nicht geändert')
+        ->callAction(TestAction::make('adjustShare')->arguments(['item' => $this->item->id]), data: ['quantity' => '5'])
+        ->assertNotified('Danke — deine Menge ist angepasst.');
+
+    expect($this->item->fresh()->overhang())->toBe(0.0)
+        ->and($this->item->fresh()->allocations->firstWhere('user_id', $this->ben->id)->isSelfAdjusted())->toBeTrue();
+});
+
+it('lets the lead strike a product and hand the rest of a package to somebody else', function () {
+    $this->round->update(['phase' => RoundPhase::Negotiating]);
+    CartItem::query()->where('user_id', $this->ben->id)->update(['exact_quantity' => 3]);
+    app(ProposalBuilder::class)->recalculate($this->proposal);
+
+    actingInGroup($this->lead, $this->group);
+
+    Livewire::test(ViewRound::class, ['record' => $this->round->id])
+        ->callAction(TestAction::make('addShare')->arguments(['item' => $this->item->id]), data: ['user_id' => $this->lead->id, 'quantity' => '2'])
+        ->assertNotified('Hinzugefügt — die Position ist neu verteilt.');
+
+    expect($this->item->fresh()->overhang())->toBe(0.0);
+
+    Livewire::test(ViewRound::class, ['record' => $this->round->id])
+        ->callAction(TestAction::make('dropItem')->arguments(['item' => $this->item->id]));
+
+    expect($this->item->fresh()->isDropped())->toBeTrue();
+});
+
+it('lets the lead note what arrived and shows everybody what they get back', function () {
+    chooseAsFinalOrder($this->round, $this->proposal, RoundPhase::Delivery);
+    Payment::create(['round_id' => $this->round->id, 'user_id' => $this->anna->id, 'amount_cents' => 1545]);
+
+    actingInGroup($this->lead, $this->group);
+
+    Livewire::test(ViewRound::class, ['record' => $this->round->id])
+        ->callAction(TestAction::make('recordDelivery')->arguments(['item' => $this->item->id]), data: ['delivered' => '5', 'note' => 'Ein Sack ist gerissen'])
+        ->assertNotified('Gespeichert — die Erstattungen sind neu berechnet.');
+
+    actingInGroup($this->anna, $this->group);
+
+    Livewire::test(ViewRound::class, ['record' => $this->round->id])
+        ->assertSee('Ein Sack ist gerissen')
+        ->assertSee('statt 5 kg');
+});

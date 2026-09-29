@@ -12,6 +12,8 @@
     </x-slot>
 
     <x-slot name="details">
+        @include('filament.rounds.partials.open-payment-notice', ['round' => $round])
+
         @if ($suppliers->isNotEmpty())
             @include('filament.rounds.partials.supplier-order-progress', ['round' => $round])
 
@@ -20,12 +22,14 @@
                     <li class="flex flex-wrap items-center justify-between gap-2 py-2">
                         <div class="flex min-w-0 flex-wrap items-center gap-2">
                             <span class="font-medium">{{ $supplier->name }}</span>
-                            @include('filament.rounds.partials.supplier-order-status', ['record' => $this->supplierOrderFor($supplier->id)])
+                            @include('filament.rounds.partials.supplier-order-status', ['record' => $this->supplierOrderFor($supplier->id), 'selfPickup' => $this->picksUpAt(['supplier' => $supplier->id])])
                         </div>
                         <x-foodpecker.action :action="($this->toggleSupplierDeliveredAction)(['supplier' => $supplier->id, 'delivered' => (bool) $this->supplierOrderFor($supplier->id)?->isDelivered()])" />
                     </li>
                 @endforeach
             </ul>
         @endif
+
+        @include('filament.rounds.partials.delivery-corrections', ['round' => $round])
     </x-slot>
 </x-foodpecker.phase-panel>

@@ -207,6 +207,7 @@ class ProposalWorkflow
                     'amount_cents' => $participantTotals->subtotalCents(),
                     'round_up_donation_cents' => $participantTotals->roundUpDonationCents,
                     'status' => PaymentStatus::Pending,
+                    'paid_cents' => null,
                     'paid_at' => null,
                 ],
             );

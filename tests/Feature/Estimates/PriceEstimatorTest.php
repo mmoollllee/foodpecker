@@ -55,3 +55,9 @@ it('prices a wish with the package size chosen for it', function () {
     expect($this->estimator->estimateWish($this->round, $pasta->load('priceTiers'), $this->cleo->id, 5, 5, $bag->id)['to'])->toBe(2070)
         ->and($this->estimator->estimateWish($this->round, $pasta, $this->cleo->id, 5, 5)['to'])->toBe(1242);
 });
+
+it('prices whole packages of a weighed-out product at their own price', function () {
+    expect($this->estimator->estimateWish($this->round, $this->rice, $this->cleo->id, 10, 10, wholePackages: true))
+        ->toBe(['from' => 2898, 'to' => 2898, 'perUnit' => 280.0])
+        ->and($this->estimator->estimateWish($this->round, $this->rice, $this->cleo->id, 10, 10)['to'])->toBe(3863);
+});

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Database\Factories\PriceTierFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -10,6 +11,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * A package size the supplier sells, with its list price — e.g. a
  * 25 kg sack. Several sizes of a product can be combined in one order.
+ *
+ * Usually a size is the catalog's, for everybody. A group may add sizes
+ * only it can order — e.g. the 2,5 kg bags it arranged with the supplier;
+ * nobody else sees them.
  */
 class PriceTier extends Model
 {
@@ -18,6 +23,7 @@ class PriceTier extends Model
 
     protected $fillable = [
         'product_id',
+        'group_id',
         'label',
         'article_number',
         'package_amount',
@@ -43,10 +49,15 @@ class PriceTier extends Model
     }
 
     /**
-     * Price changes show up in the product's activity stream.
+     * Price changes show up in the product's activity stream — which every
+     * group sees, so a group's own sizes stay out of it.
      */
     private function logChange(string $change): void
     {
+        if ($this->belongsToGroup()) {
+            return;
+        }
+
         $this->product()->withTrashed()->first()?->logActivity('tier_changed', [
             'label' => $this->label,
             'change' => $change,
@@ -57,6 +68,29 @@ class PriceTier extends Model
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
+    }
+
+    /**
+     * The group the size is for, if it isn't the catalog's.
+     */
+    public function group(): BelongsTo
+    {
+        return $this->belongsTo(Group::class);
+    }
+
+    public function belongsToGroup(): bool
+    {
+        return $this->group_id !== null;
+    }
+
+    /**
+     * The catalog's sizes and the group's own.
+     */
+    public function scopeVisibleTo(Builder $query, Group|int|null $group): Builder
+    {
+        $groupId = $group instanceof Group ? $group->getKey() : $group;
+
+        return $query->where(fn (Builder $query): Builder => $query->whereNull('group_id')->when($groupId !== null, fn (Builder $query): Builder => $query->orWhere('group_id', $groupId)));
     }
 
     public function pricePerUnit(): float

@@ -90,3 +90,23 @@ it('leaves out people who get nothing', function () {
     expect(collect(app(OrderCalculator::class)->calculate($proposal)->perParticipant)->pluck('userId')->all())
         ->toBe([$this->anna->id]);
 });
+
+it('takes a supplier\'s credit off in proportion to what everybody gets from it', function () {
+    $supplier = Supplier::factory()->create();
+    $proposal = OrderProposal::create([
+        'round_id' => $this->round->id,
+        'proposed_by_user_id' => $this->lead->id,
+        'title' => 'Vorschlag',
+        'status' => ProposalStatus::Published,
+        'credit_by_supplier' => [$supplier->id => 300],
+    ]);
+    positionOf($proposal, $supplier, [$this->anna->id => [2, 2000], $this->ben->id => [1, 1000]]);
+
+    $totals = app(OrderCalculator::class)->calculate($proposal);
+    $anna = collect($totals->perParticipant)->firstWhere('userId', $this->anna->id);
+
+    expect($totals->creditCents)->toBe(300)
+        ->and($totals->grandTotalCents)->toBe(2880)
+        ->and($anna->creditShareCents)->toBe(200)
+        ->and($anna->subtotalCents())->toBe(1920);
+});

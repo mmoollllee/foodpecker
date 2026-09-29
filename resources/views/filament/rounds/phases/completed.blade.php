@@ -14,4 +14,8 @@
         @endif
         <x-foodpecker.action :action="$this->adoptCatalogPricesAction" />
     </x-slot>
+
+    <x-slot name="details">
+        @include('filament.rounds.partials.delivery-corrections', ['round' => $round])
+    </x-slot>
 </x-foodpecker.phase-panel>

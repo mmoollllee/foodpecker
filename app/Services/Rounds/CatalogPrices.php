@@ -28,7 +28,9 @@ class CatalogPrices
      * against — as long as the catalog still shows that list price, so a
      * newer price (taken over from a later round, say) is never overwritten
      * and a price is taken over only once. Only products the user may
-     * change; packages that couldn't be delivered keep their price.
+     * change, and the sizes the round's group arranged itself if the user
+     * looks after those; packages that couldn't be delivered keep their
+     * price.
      *
      * @return Collection<int, CatalogPriceChange>
      */
@@ -43,7 +45,9 @@ class CatalogPrices
             ->filter(fn (RoundPackagePrice $price): bool => $price->priceTier?->product !== null
                 && $price->price_cents !== $price->list_price_cents
                 && $price->priceTier->price_cents === $price->list_price_cents
-                && $user->can('update', $price->priceTier->product))
+                && ($price->priceTier->belongsToGroup()
+                    ? (int) $price->priceTier->group_id === (int) $round->group_id && $user->canInGroup($round->group, 'product:packages')
+                    : $user->can('update', $price->priceTier->product)))
             ->map(fn (RoundPackagePrice $price): CatalogPriceChange => new CatalogPriceChange($price->priceTier, $price->priceTier->price_cents, $price->price_cents))
             ->sortBy(fn (CatalogPriceChange $change): array => [$change->tier->product->name, $change->tier->sort_order, (float) $change->tier->package_amount])
             ->values();

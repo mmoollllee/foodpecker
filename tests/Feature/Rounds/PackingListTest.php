@@ -51,3 +51,20 @@ it('has no packing list before the final order', function () {
         ->get(route('rounds.packing-list', $this->round))
         ->assertNotFound();
 });
+
+it('keeps whole packages closed on the packing list', function () {
+    $flour = productWithTier($this->group, packageAmount: 25, priceCents: 4800);
+    $flour->update(['name' => 'Dinkelmehl']);
+    CartItem::factory()->for($this->round)->exact(25)->create([
+        'user_id' => $this->anna->id, 'product_id' => $flour->id, 'whole_packages' => true,
+    ]);
+    CartItem::factory()->for($this->round)->exact(5)->create(['user_id' => $this->ben->id, 'product_id' => $flour->id]);
+    $proposal = app(ProposalBuilder::class)->createFromCarts($this->round, $this->lead, ['title' => 'Mit Mehl']);
+    $this->round->update(['chosen_proposal_id' => $proposal->id]);
+
+    $this->actingAs($this->lead)
+        ->get(route('rounds.packing-list', $this->round))
+        ->assertOk()
+        ->assertSeeInOrder(['Ben Morgen', 'Dinkelmehl', 'aus 1 × 25 kg', '5 kg', 'Anna Abend', 'Dinkelmehl', '1 × 25 kg, ungeöffnet', '25 kg'])
+        ->assertSee('Anna 25 kg (ganz) · Ben 5 kg');
+});

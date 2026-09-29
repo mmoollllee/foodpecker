@@ -40,6 +40,17 @@ it('only lets people round up their own open share during the payment phase', fu
         ->toThrow(ValidationException::class, 'Dein Anteil ist schon bezahlt');
 });
 
+it('lets people round up their open share while the order is already out, but not after pickup', function () {
+    $this->round->update(['phase' => RoundPhase::Ordering]);
+
+    expect($this->donation->apply($this->payment->fresh(), $this->anna, RoundUpDonation::FULL_EURO))->toBe(79);
+
+    $this->round->update(['phase' => RoundPhase::Completed]);
+
+    expect(fn () => $this->donation->apply($this->payment->fresh(), $this->anna, RoundUpDonation::TEN_EUROS))
+        ->toThrow(ValidationException::class, 'Aufrunden geht nur, solange bezahlt wird.');
+});
+
 it('offers rounding up on the round page to the person who pays', function () {
     actingInGroup($this->anna, $this->group);
 
