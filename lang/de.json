@@ -1,0 +1,12 @@
+{
+    "All rights reserved.": "Alle Rechte vorbehalten.",
+    "Hello!": "Hallo!",
+    "If you did not request a password reset, no further action is required.": "Wenn du das nicht warst, ignorier diese E-Mail einfach — dein Passwort bleibt, wie es ist.",
+    "If you're having trouble clicking the \":actionText\" button, copy and paste the URL below\ninto your web browser:": "Falls der Button „:actionText“ nicht funktioniert, kopier diesen Link in deinen Browser:",
+    "Regards,": "Viele Grüße",
+    "Reset Password": "Neues Passwort festlegen",
+    "Reset your password": "Neues Passwort für Foodpecker",
+    "This password reset link will expire in :count minutes.": "Der Link ist :count Minuten lang gültig.",
+    "Whoops!": "Hoppla!",
+    "You are receiving this email because we received a password reset request for your account.": "Du bekommst diese E-Mail, weil für dein Foodpecker-Konto ein neues Passwort angefordert wurde."
+}

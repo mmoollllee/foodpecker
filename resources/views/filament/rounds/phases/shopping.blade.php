@@ -13,6 +13,12 @@
         <x-foodpecker.fact label="Sortiment" class="sm:col-span-2 lg:col-span-4">
             {{ $round->availableProducts->isEmpty() ? 'Alle Produkte der Gruppe sind bestellbar.' : $round->availableProducts->pluck('name')->implode(', ') }}
         </x-foodpecker.fact>
+        @php $unchecked = $round->cartItems->filter(fn ($item): bool => $item->isCarriedOver()); @endphp
+        @if ($round->phase === \App\Enums\RoundPhase::Shopping && $unchecked->isNotEmpty())
+            <x-foodpecker.fact label="Übernommen, noch nicht geprüft" class="sm:col-span-2 lg:col-span-4">
+                {{ ($unchecked->count() === 1 ? '1 Artikel' : $unchecked->count().' Artikel').' von '.$unchecked->pluck('user.first_name')->filter()->unique()->sort()->implode(', ') }} — aus den Warenkörben für die nächste Runde übernommen und seitdem nicht angeschaut.
+            </x-foodpecker.fact>
+        @endif
     </x-slot>
 
     <x-slot name="details">

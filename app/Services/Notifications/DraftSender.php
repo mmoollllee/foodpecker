@@ -2,6 +2,7 @@
 
 namespace App\Services\Notifications;
 
+use App\Enums\NotificationKind;
 use App\Enums\RoundPhase;
 use App\Mail\RoundNotificationMail;
 use App\Models\NotificationDraft;
@@ -14,7 +15,7 @@ use Throwable;
 
 /**
  * Sends a prepared notification draft by mail — one mail per recipient,
- * with the lead as reply-to address.
+ * with the lead as reply-to address and what concerns only them below.
  */
 class DraftSender
 {
@@ -28,10 +29,21 @@ class DraftSender
     }
 
     /**
+     * A reminder goes only to those who still have to vote or pay.
+     *
      * @return Collection<int, User>
      */
-    public function recipients(Round $round, bool $allMembers): Collection
+    public function recipients(Round $round, bool $allMembers, ?NotificationKind $kind = null): Collection
     {
+        if ($kind?->isReminder()) {
+            $summary = PersonalSummary::of($round, $kind);
+
+            return User::query()
+                ->whereIn('id', $kind === NotificationKind::VoteReminder ? $summary->pendingVoterIds() : $summary->openPaymentUserIds())
+                ->orderBy('first_name')
+                ->get();
+        }
+
         if ($allMembers) {
             return $round->group->members()->orderBy('first_name')->get();
         }
@@ -62,10 +74,11 @@ class DraftSender
 
         $sent = 0;
         $failed = [];
+        $summary = PersonalSummary::of($draft->round, $draft->kind ?? NotificationKind::Custom);
 
         foreach ($recipients as $recipient) {
             try {
-                Mail::to($recipient)->send(new RoundNotificationMail($draft, $roundUrl, $sender));
+                Mail::to($recipient)->send(new RoundNotificationMail($draft, $roundUrl, $sender, $recipient, $summary->linesFor($recipient)));
                 $sent++;
             } catch (Throwable $exception) {
                 report($exception);

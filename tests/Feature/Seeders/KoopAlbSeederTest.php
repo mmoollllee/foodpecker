@@ -2,6 +2,7 @@
 
 use App\Enums\PaymentStatus;
 use App\Enums\RoundPhase;
+use App\Models\CartItem;
 use App\Models\Group;
 use App\Models\Payment;
 use App\Models\Product;
@@ -41,6 +42,10 @@ it('plays the coop\'s orders 4 to 6 through to the pickup with the amounts of it
 
     expect($pumpkinSeeds->describePackages())->toBe('1 × 5 kg abgepackt, 1 × 2,5 kg abgepackt')
         ->and($pumpkinSeeds->overhang())->toBe(0.0);
+
+    // Back then carts didn't outlive a round: no order hands wishes it didn't fill on to the next.
+    expect($coop->nextRoundItems()->exists())->toBeFalse()
+        ->and(CartItem::whereNotNull('carried_over_at')->exists())->toBeFalse();
 });
 
 it('leaves the coop alone once it is there', function () {

@@ -74,6 +74,15 @@ enum RoundPhase: string implements HasColor, HasIcon, HasLabel
     }
 
     /**
+     * Until the final order is chosen, the round's cart items are still
+     * wishes: the round can go back to shopping.
+     */
+    public function holdsWishes(): bool
+    {
+        return in_array($this, [self::Shopping, self::Negotiating, self::Finalizing], true);
+    }
+
+    /**
      * @return array<int, RoundPhase>
      */
     public function allowedTransitions(): array

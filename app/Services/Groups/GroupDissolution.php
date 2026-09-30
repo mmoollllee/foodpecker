@@ -117,6 +117,9 @@ class GroupDissolution
                 $round->delete();
             }
 
+            // Before the products they point to.
+            $group->nextRoundItems()->delete();
+
             $deletedProductIds = [];
 
             foreach ($this->ownedProducts($group) as $product) {
@@ -171,7 +174,8 @@ class GroupDissolution
 
         $foreignRounds = $this->rounds()->where('group_id', '!=', $group->id)->select('id');
 
-        return CartItem::query()->where('product_id', $product->id)->whereIn('round_id', $foreignRounds)->exists()
+        // Carts of other groups, for a round or for their next one.
+        return CartItem::query()->where('product_id', $product->id)->where('group_id', '!=', $group->id)->exists()
             || ProposalItem::query()->where('product_id', $product->id)
                 ->whereIn('proposal_id', OrderProposal::query()->whereIn('round_id', $foreignRounds)->select('id'))
                 ->exists()

@@ -48,9 +48,15 @@ class Activity extends Model
      */
     public function describe(): string
     {
-        $who = $this->user?->first_name ?? 'System';
+        return $this->actor().': '.$this->describeAction();
+    }
 
-        return $who.': '.$this->describeAction();
+    /**
+     * Who did it — the system when nobody was logged in.
+     */
+    public function actor(): string
+    {
+        return $this->user?->first_name ?? 'System';
     }
 
     /**
@@ -121,6 +127,12 @@ class Activity extends Model
             'supplier_ordered' => 'Bei „'.($properties['supplier'] ?? '?').'“ bestellt',
             'supplier_delivered' => 'Lieferung von „'.($properties['supplier'] ?? '?').'“ ist angekommen',
             'catalog_prices_adopted' => ($properties['count'] ?? 0).' bestätigte Preise ins Sortiment übernommen',
+            'cart_items_carried_over' => ($properties['count'] ?? 0) === 1
+                ? '1 Artikel aus den Warenkörben für die nächste Runde übernommen'
+                : ($properties['count'] ?? 0).' Artikel aus den Warenkörben für die nächste Runde übernommen',
+            'cart_items_returned' => ($properties['count'] ?? 0) === 1
+                ? '1 nicht bestellter Wunsch zurück in den Warenkorb für die nächste Runde'
+                : ($properties['count'] ?? 0).' nicht bestellte Wünsche zurück in die Warenkörbe für die nächste Runde',
             'phase_changed' => sprintf(
                 'Phase %s → %s%s',
                 RoundPhase::tryFrom($properties['from'] ?? '')?->getLabel() ?? '?',

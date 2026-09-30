@@ -192,6 +192,23 @@ it('asks again when the same share got more expensive', function () {
     expect($consensus->pendingUserIds())->toEqualCanonicalizing([$this->anna->id, $this->ben->id]);
 });
 
+it('keeps an approval when the same share costs at most 2 % more', function () {
+    approveAll($this->proposal, $this->workflow);
+    $this->round->update(['phase' => RoundPhase::Negotiating]);
+    $sack = $this->rice->priceTiers->first()->id;
+    $pendingWithSackAt = function (int $priceCents) use ($sack): array {
+        app(SupplierFeedback::class)->record($this->round, $this->rice->supplier, ['prices' => [$sack => $priceCents]], $this->lead);
+        $version = app(ProposalBuilder::class)->createNewVersion($this->proposal, $this->lead);
+        $this->workflow->publish($version->fresh(), $this->lead);
+
+        return app(ConsensusChecker::class)->evaluate($version->fresh())->pendingUserIds();
+    };
+
+    // Each 5 kg share was 15,00 €: 15,30 € is exactly 2 % more, 15,31 € a cent beyond.
+    expect($pendingWithSackAt(3060))->toBe([])
+        ->and($pendingWithSackAt(3062))->toEqualCanonicalizing([$this->anna->id, $this->ben->id]);
+});
+
 it('lets the latest vote on the same share count in every proposal', function () {
     approveAll($this->proposal, $this->workflow);
     $counter = app(ProposalBuilder::class)->createNewVersion($this->proposal, $this->ben);

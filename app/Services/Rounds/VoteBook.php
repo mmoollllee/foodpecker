@@ -13,17 +13,23 @@ use Illuminate\Support\Collection;
  * The votes people gave in a round, by product and person — so a vote
  * counts for every proposal that gives the person the same share: the same
  * amount (for whole packages the same packs, also whether a weighed-out
- * product comes in unopened packages) at no higher price. A new
- * version or counter-proposal then only needs the votes of the people whose
- * share changed. If somebody voted on the same share in several proposals,
- * their latest vote counts.
+ * product comes in unopened packages) costing at most 2 % more than the
+ * share they voted on. A new version or counter-proposal then only needs
+ * the votes of the people whose share changed noticeably — not for a few
+ * cents when the rest of a package is spread anew. If somebody voted on the
+ * same share in several proposals, their latest vote counts.
  */
 final class VoteBook
 {
     private const QUANTITY_EPSILON = 0.0005;
 
     /**
-     * A rounding difference is no price change.
+     * How much more a share may cost than the one voted on.
+     */
+    private const PRICE_TOLERANCE_PERCENT = 2;
+
+    /**
+     * A rounding difference is no price change, however small the share.
      */
     private const PRICE_TOLERANCE_CENTS = 1;
 
@@ -105,8 +111,17 @@ final class VoteBook
     private function isSameShare(array $entry, ProposalItem $item, ProposalAllocation $allocation): bool
     {
         return abs($entry['quantity'] - (float) $allocation->quantity) < self::QUANTITY_EPSILON
-            && (int) $allocation->share_cents <= $entry['share_cents'] + self::PRICE_TOLERANCE_CENTS
+            && (int) $allocation->share_cents <= $entry['share_cents'] + self::priceTolerance($entry['share_cents'])
             && $entry['packages'] === self::packagesOf($item, $allocation);
+    }
+
+    /**
+     * E.g. 30 cents on a share of 15 € — measured against the price the
+     * person voted on, so small steps can't add up unnoticed.
+     */
+    private static function priceTolerance(int $shareCents): int
+    {
+        return max(self::PRICE_TOLERANCE_CENTS, intdiv($shareCents * self::PRICE_TOLERANCE_PERCENT, 100));
     }
 
     /**

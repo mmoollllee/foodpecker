@@ -262,6 +262,18 @@ it('gives whole packages unopened to whom wants exactly them and shares the rest
         ->and($result->fits())->toBeTrue();
 });
 
+it('lets only who gets something from an opened package pay what is left of it', function () {
+    $result = $this->distributor->distribute([
+        new Demand(1, 25, 25, wholePackages: true),
+        new Demand(2, 15, 15),
+        new Demand(3, 8, 8),
+    ], [package(1, 25, 4500)], portionSize: 0.1, unit: 'kg');
+
+    expect($result->mix->describe())->toBe('2 × 25 kg')
+        ->and($result->allocationFor(1)->shareCents)->toBe(4500)
+        ->and([$result->allocationFor(2)->shareCents, $result->allocationFor(3)->shareCents])->toBe([2935, 1565]);
+});
+
 it('combines package sizes for whole packages', function () {
     $result = $this->distributor->distribute([
         new Demand(1, 30, 30, wholePackages: true),

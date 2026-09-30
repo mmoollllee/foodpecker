@@ -27,7 +27,7 @@ class MyOrders extends Page
 
     protected static string|\UnitEnum|null $navigationGroup = 'Bestellungen';
 
-    protected static ?int $navigationSort = 3;
+    protected static ?int $navigationSort = 4;
 
     public function getTitle(): string|Htmlable
     {

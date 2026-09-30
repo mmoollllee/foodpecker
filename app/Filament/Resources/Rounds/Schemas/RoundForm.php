@@ -2,11 +2,14 @@
 
 namespace App\Filament\Resources\Rounds\Schemas;
 
+use App\Filament\Forms\Components\ProductPicker;
+use App\Models\CartItem;
 use App\Models\Group;
 use App\Models\Product;
+use App\Services\Estimates\PriceEstimator;
+use App\Services\Money\Money;
 use CodeWithKyrian\FilamentDateRange\Forms\Components\DateRangePicker;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -109,18 +112,21 @@ class RoundForm
         ];
     }
 
-    public static function productSelectionField(): CheckboxList
+    /**
+     * The catalog of the cart, to tick what the round sells.
+     */
+    public static function productSelectionField(): ProductPicker
     {
-        return CheckboxList::make('available_products')
+        return ProductPicker::make('available_products')
             ->label('Bestellbare Produkte')
             ->relationship('availableProducts', 'name')
-            ->options(fn (): array => static::selectableProducts()->mapWithKeys(fn (Product $product): array => [$product->id => $product->name])->all())
-            ->descriptions(fn (): array => static::selectableProducts()->mapWithKeys(fn (Product $product): array => [
-                $product->id => ($product->supplier?->name ?? '—').' · '.$product->packagingSummary(),
-            ])->all())
-            ->columns(2)
-            ->bulkToggleable()
-            ->helperText('Leer = alle für die Gruppe sichtbaren Produkte sind bestellbar. Die Auswahl lässt sich später jederzeit anpassen.')
+            ->products(fn (): Collection => static::selectableProducts())
+            ->descriptions(fn (): array => static::selectableProducts()
+                ->mapWithKeys(fn (Product $product): array => [$product->id => static::nextRoundHint($product)])
+                ->filter()
+                ->all())
+            ->supplierDescriptions(fn (): array => static::nextRoundSupplierHints())
+            ->helperText('Leer = alle für die Gruppe sichtbaren Produkte sind bestellbar. Die Auswahl lässt sich später jederzeit anpassen. Was in den Warenkörben liegt und nicht im Sortiment ist, bleibt für die nächste Runde.')
             ->columnSpanFull();
     }
 
@@ -282,6 +288,71 @@ class RoundForm
                 ->required()
                 ->helperText('Finanziert Betrieb und Weiterentwicklung der Plattform.'),
         ];
+    }
+
+    /**
+     * What the carts for the next round hold of a product, e.g.
+     * "In den Warenkörben: 18 kg von 4 Personen".
+     */
+    private static function nextRoundHint(Product $product): ?string
+    {
+        $wishes = static::nextRoundWishes()->get($product->id);
+
+        if ($wishes === null) {
+            return null;
+        }
+
+        $people = $wishes->pluck('user_id')->unique()->count();
+
+        return sprintf(
+            'In den Warenkörben: %s von %s',
+            CartItem::formatRange($wishes->sum(fn (CartItem $item): float => $item->effectiveMin()), $wishes->sum(fn (CartItem $item): float => $item->effectiveMax()), $product->unitLabel()),
+            $people === 1 ? '1 Person' : $people.' Personen',
+        );
+    }
+
+    /**
+     * What the carts for the next round hold per supplier among the products
+     * to pick from, e.g. "In den Warenkörben: 3 Produkte von 4 Personen ·
+     * ≈ 84,20 €" — the goods the group would order with today's list prices.
+     *
+     * @return array<int, string> Keyed by supplier id.
+     */
+    private static function nextRoundSupplierHints(): array
+    {
+        $group = static::currentGroup();
+        $products = static::selectableProducts()->keyBy('id');
+        $wishes = static::nextRoundWishes()->filter(fn (Collection $items, int $productId): bool => $products->has($productId));
+
+        if ($group === null || $wishes->isEmpty()) {
+            return [];
+        }
+
+        $estimate = app(PriceEstimator::class)->estimateNextRound($group);
+
+        return $wishes
+            ->groupBy(fn (Collection $items, int $productId): int => (int) $products->get($productId)->supplier_id, preserveKeys: true)
+            ->map(function (Collection $bySupplier) use ($estimate): string {
+                $people = $bySupplier->flatten(1)->pluck('user_id')->unique()->count();
+                $goodsCents = $bySupplier->keys()->sum(fn (int $productId): int => $estimate->forProduct($productId)?->distribution->totalPriceCents() ?? 0);
+
+                return sprintf(
+                    'In den Warenkörben: %s von %s',
+                    $bySupplier->count() === 1 ? '1 Produkt' : $bySupplier->count().' Produkte',
+                    $people === 1 ? '1 Person' : $people.' Personen',
+                ).($goodsCents > 0 ? ' · ≈ '.Money::format($goodsCents) : '');
+            })
+            ->all();
+    }
+
+    /**
+     * The wishes for the next round, by product.
+     *
+     * @return Collection<int, Collection<int, CartItem>>
+     */
+    private static function nextRoundWishes(): Collection
+    {
+        return once(fn () => static::currentGroup()?->nextRoundItems()->get()->groupBy('product_id') ?? collect());
     }
 
     private static function currentGroup(): ?Group

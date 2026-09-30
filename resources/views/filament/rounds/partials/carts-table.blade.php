@@ -97,6 +97,7 @@
                                     $whole ? $whole.', ungeöffnet' : null,
                                     $item?->exact_only && ! $whole ? 'Genau diese Menge' : null,
                                     $item?->notes ? '„'.$item->notes.'“' : null,
+                                    $item?->isCarriedOver() ? 'Aus dem Warenkorb übernommen (seit '.$item->created_at?->format('d.m.Y').' darin), noch nicht geprüft' : null,
                                 ])->filter()->implode(' · ') ?: null;
                             @endphp
                             <td @class([
@@ -115,13 +116,14 @@
                                             @class([
                                                 'rounded px-2 py-0.5 text-xs transition hover:ring-2 hover:ring-primary-500/50 max-sm:py-1',
                                                 $item ? $chip($item) : 'text-gray-400 hover:text-primary-600 max-sm:bg-gray-100 max-sm:dark:bg-white/5',
+                                                'ring-1 ring-amber-500/60' => $item?->isCarriedOver(),
                                             ])
                                             aria-label="{{ $item ? 'Menge von '.$participant->user?->first_name.' ändern' : $product?->name.' für '.$participant->user?->first_name.' hinzufügen' }}"
                                         >{{ $item ? $item->summary() : '+' }}</button>
                                     @elseif ($item)
                                         <span
                                             @if ($tooltip) x-tooltip="{ content: @js($tooltip), theme: $store.theme }" @endif
-                                            class="inline-block rounded px-2 py-0.5 text-xs {{ $chip($item) }}"
+                                            @class(['inline-block rounded px-2 py-0.5 text-xs', $chip($item), 'ring-1 ring-amber-500/60' => $item->isCarriedOver()])
                                         >{{ $item->summary() }}</span>
                                     @else
                                         <span class="text-gray-300 dark:text-gray-600">—</span>

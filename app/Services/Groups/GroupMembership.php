@@ -43,6 +43,7 @@ class GroupMembership
         $this->ensure($by->can('removeMember', [$group, $member]), 'Nur der Owner kann Mitglieder entfernen.');
 
         $group->members()->detach($member->id);
+        $group->nextRoundItems()->where('user_id', $member->id)->delete();
         $this->ownerTransfer->forgetMember($group, $member);
 
         $group->logActivity('member_removed', ['name' => $member->fullName()], $by);
@@ -53,6 +54,7 @@ class GroupMembership
         $this->ensure($member->can('leave', $group), 'Der Owner kann die Gruppe nicht verlassen — übergib erst die Owner-Rolle.');
 
         $group->members()->detach($member->id);
+        $group->nextRoundItems()->where('user_id', $member->id)->delete();
         $this->ownerTransfer->forgetMember($group, $member);
 
         if ($member->current_group_id === $group->id) {

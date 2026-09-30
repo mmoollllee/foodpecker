@@ -1,7 +1,10 @@
 <?php
 
 use App\Enums\NotificationKind;
+use App\Enums\PaymentStatus;
 use App\Enums\RoundPhase;
+use App\Mail\RoundNotificationMail;
+use App\Models\Payment;
 use App\Models\User;
 use App\Services\Notifications\DraftBuilder;
 use App\Services\Notifications\DraftSender;
@@ -73,4 +76,29 @@ it('addresses all group members while the round is open for shopping', function 
     expect($this->sender->defaultsToAllMembers($this->round))->toBeTrue()
         ->and($this->sender->recipients($this->round, true)->pluck('id'))->toContain($newcomer->id)
         ->and($this->sender->recipients($this->round, false)->pluck('id'))->not->toContain($newcomer->id);
+});
+
+it('reminds only those who still owe money', function () {
+    $this->round->update(['phase' => RoundPhase::Delivery]);
+    Payment::create(['round_id' => $this->round->id, 'user_id' => $this->lead->id, 'amount_cents' => 2000]);
+    Payment::create(['round_id' => $this->round->id, 'user_id' => $this->anna->id, 'amount_cents' => 1500]);
+    Payment::create(['round_id' => $this->round->id, 'user_id' => $this->ben->id, 'amount_cents' => 1500, 'status' => PaymentStatus::Paid]);
+
+    expect($this->sender->recipients($this->round, true, NotificationKind::PaymentReminder)->pluck('id')->all())->toBe([$this->anna->id]);
+});
+
+it('adds what concerns only the recipient below the text', function () {
+    Mail::fake();
+    $this->round->update(['phase' => RoundPhase::Payment]);
+    $this->anna->update(['first_name' => 'Anna']);
+    Payment::create(['round_id' => $this->round->id, 'user_id' => $this->anna->id, 'amount_cents' => 1500]);
+    $draft = app(DraftBuilder::class)->buildDraft($this->round, NotificationKind::PaymentDue, $this->lead);
+
+    $this->sender->send($draft, $this->sender->recipients($this->round, false), $this->lead, 'https://example.test/runde');
+
+    Mail::assertSent(RoundNotificationMail::class, fn (RoundNotificationMail $mail): bool => $mail->hasTo($this->anna->email)
+        && str_contains($html = $mail->render(), 'Für dich, Anna:')
+        && str_contains($html, '15,00 €'));
+    Mail::assertSent(RoundNotificationMail::class, fn (RoundNotificationMail $mail): bool => $mail->hasTo($this->ben->email)
+        && ! str_contains($mail->render(), 'Für dich'));
 });

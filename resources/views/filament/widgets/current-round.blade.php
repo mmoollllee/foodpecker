@@ -58,11 +58,23 @@
                     </p>
                 @endif
 
-                <div class="mt-4 flex justify-center">
+                <p class="mt-3 text-sm text-gray-600 dark:text-gray-300">
+                    @if ($nextRound['items'] > 0)
+                        🛒 In den Warenkörben für die nächste Runde:
+                        <a href="{{ $nextRoundUrl }}" class="font-medium underline hover:text-primary-600">{{ $nextRound['people'] === 1 ? '1 Person' : $nextRound['people'].' Personen' }} · {{ $nextRound['items'] === 1 ? '1 Artikel' : $nextRound['items'].' Artikel' }} · ≈ {{ \App\Services\Money\Money::format($nextRound['goods_cents']) }}</a>
+                    @else
+                        Was du brauchst, kannst du schon in den Warenkorb legen — es kommt in die nächste Runde.
+                    @endif
+                </p>
+
+                <div class="mt-4 flex flex-wrap justify-center gap-2">
                     @if ($myDraft)
                         <x-filament::button tag="a" :href="$urlFor($myDraft)" icon="heroicon-o-play">Entwurf „{{ $myDraft->title }}“ starten</x-filament::button>
                     @elseif ($canCreate)
                         <x-filament::button tag="a" :href="$createUrl" icon="heroicon-o-plus">Neue Runde starten</x-filament::button>
+                    @endif
+                    @if ($cartUrl)
+                        <x-filament::button tag="a" :href="$cartUrl" color="gray" icon="heroicon-o-shopping-bag">Zum Warenkorb</x-filament::button>
                     @endif
                 </div>
             </div>

@@ -7,11 +7,13 @@ use App\Enums\ProposalStatus;
 use App\Enums\RoundPhase;
 use App\Filament\Pages\Members;
 use App\Filament\Pages\MyCart;
+use App\Filament\Pages\NextRound;
 use App\Filament\Resources\Rounds\RoundResource;
 use App\Models\CartItem;
 use App\Models\Group;
 use App\Models\Round;
 use App\Models\User;
+use App\Services\Estimates\PriceEstimator;
 use App\Services\Money\Money;
 use App\Services\Rounds\ConsensusChecker;
 use App\Services\Rounds\SupplierFeedback;
@@ -30,6 +32,12 @@ class MyTasks extends Widget
     protected int|string|array $columnSpan = 'full';
 
     protected static ?int $sort = 1;
+
+    /**
+     * Carts of this many people for the next round make a round worth
+     * considering.
+     */
+    private const PEOPLE_FOR_A_ROUND = 2;
 
     public function getViewData(): array
     {
@@ -66,7 +74,39 @@ class MyTasks extends Widget
             array_push($tasks, ...$this->tasksFor($round, $user));
         }
 
+        if ($task = $this->nextRoundTask($tenant, $user)) {
+            $tasks[] = $task;
+        }
+
         return ['tasks' => $tasks];
+    }
+
+    /**
+     * Whoever may start a round hears when the carts hold enough for one —
+     * while no round is running.
+     *
+     * @return array<string, string>|null
+     */
+    private function nextRoundTask(Group $group, User $user): ?array
+    {
+        if (! $user->can('create', Round::class) || $group->runningRound() !== null) {
+            return null;
+        }
+
+        $people = $group->nextRoundItems()->distinct()->count('user_id');
+
+        if ($people < self::PEOPLE_FOR_A_ROUND) {
+            return null;
+        }
+
+        return $this->task(
+            '🛒',
+            sprintf('Für die nächste Runde: %d Personen, ≈ %s', $people, Money::format(app(PriceEstimator::class)->estimateNextRound($group)->goodsCents())),
+            'Lohnt sich eine Runde? Sieh dir an, was in den Warenkörben liegt, und leg die Runde gleich mit diesem Sortiment an.',
+            'Ansehen',
+            NextRound::getUrl(),
+            'sky',
+        );
     }
 
     /**
@@ -179,11 +219,35 @@ class MyTasks extends Widget
             $tasks[] = $this->task('🛒', "Warenkorb für „{$round->title}“ füllen", 'Die Einkaufsphase ist offen'.($round->shopping_deadline ? ' bis '.$round->shopping_deadline->format('d.m.Y') : '').'. Trag deine Wünsche ein — exakt oder als flexible Spanne.', 'Zum Warenkorb', MyCart::getUrl(), 'amber');
         }
 
+        if ($user->can('shop', $round) && ($review = $this->takenOverReview($round, $user)) !== null) {
+            $tasks[] = $this->task('🔎', "Warenkorb für „{$round->title}“ prüfen", $review, 'Zum Warenkorb', MyCart::getUrl(), 'amber');
+        }
+
         if ($isLead && $round->shopping_deadline?->isPast()) {
             $tasks[] = $this->task('⏰', "Einkaufsphase von „{$round->title}“ ist abgelaufen", 'Wenn alle fertig sind: „Weiter zu: Anpassung“.', 'Zur Runde', $url, 'warning');
         }
 
         return $tasks;
+    }
+
+    /**
+     * What the round took over from the own cart and nobody looked at yet —
+     * and wishes for the next round it would take once changed.
+     */
+    private function takenOverReview(Round $round, User $user): ?string
+    {
+        $carried = $round->cartItems()->where('user_id', $user->id)->whereNotNull('carried_over_at')->count();
+        $waiting = $round->group->nextRoundItems()
+            ->where('user_id', $user->id)
+            ->whereIn('product_id', $round->availableProductsForCart()->select('products.id'))
+            ->count();
+
+        $lines = array_filter([
+            $carried > 0 ? ($carried === 1 ? '1 Artikel aus deinem Warenkorb ist' : "{$carried} Artikel aus deinem Warenkorb sind").' jetzt in dieser Runde — passt noch alles?' : null,
+            $waiting > 0 ? ($waiting === 1 ? '1 Artikel passt' : "{$waiting} Artikel passen").' so, wie sie im Warenkorb liegen, nicht in diese Runde.' : null,
+        ]);
+
+        return $lines === [] ? null : implode(' ', $lines).($round->shopping_deadline ? ' Ändern geht bis '.$round->shopping_deadline->format('d.m.Y').'.' : '');
     }
 
     /**

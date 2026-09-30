@@ -153,6 +153,24 @@ class Group extends Model
     }
 
     /**
+     * What members have in their carts for the next round — cart items
+     * without a round.
+     */
+    public function nextRoundItems(): HasMany
+    {
+        return $this->hasMany(CartItem::class)->forNextRound();
+    }
+
+    /**
+     * Like `Round::quantityTolerance()`: wishes for the group's next round
+     * know no tolerance yet — it comes with the round.
+     */
+    public function quantityTolerance(): float
+    {
+        return 0.0;
+    }
+
+    /**
      * The round the group is running right now — there is at most one.
      */
     public function runningRound(): ?Round

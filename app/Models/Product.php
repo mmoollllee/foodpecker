@@ -200,6 +200,22 @@ class Product extends Model
         return $this->unit?->shortLabel() ?? '';
     }
 
+    /**
+     * Catalogs list the products by category, then by name.
+     */
+    public function catalogSortKey(): string
+    {
+        return sprintf('%02d %s', $this->category?->sortOrder() ?? 99, $this->name);
+    }
+
+    /**
+     * The heading a catalog lists the product under.
+     */
+    public function categoryLabel(): string
+    {
+        return $this->category instanceof ProductCategory ? $this->category->getLabel() : 'Sonstiges';
+    }
+
     public function scopeVisibleTo(Builder $query, ?Group $group): Builder
     {
         return $query->where(function (Builder $q) use ($group): void {

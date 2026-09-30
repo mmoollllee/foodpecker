@@ -18,6 +18,7 @@ use App\Services\Money\Money;
 use App\Services\Notifications\DraftBuilder;
 use App\Services\Notifications\DraftSender;
 use App\Services\Proposals\ProposalWorkflow;
+use App\Services\Rounds\NextRoundItems;
 use App\Services\Rounds\PhaseTransitioner;
 use App\Services\Rounds\SupplierFeedback;
 use App\Services\Rounds\SupplierOrders;
@@ -29,6 +30,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Support\Htmlable;
@@ -49,7 +51,7 @@ trait InteractsWithPhases
             ->color('success')
             ->visible(fn (): bool => $this->getRound()->phase === RoundPhase::Draft && $this->canManage())
             ->modalHeading('Bestellrunde starten?')
-            ->modalDescription(fn (): Htmlable => $this->phaseChecklist(RoundPhase::Shopping, 'Die Einkaufsphase wird sofort eröffnet, alle Mitglieder sehen die Runde und können Warenkörbe füllen.'))
+            ->modalDescription(fn (): Htmlable => $this->phaseChecklist(RoundPhase::Shopping, 'Die Einkaufsphase wird sofort eröffnet, alle Mitglieder sehen die Runde und können Warenkörbe füllen.', $this->phaseHints(RoundPhase::Shopping)))
             ->modalSubmitActionLabel('Jetzt starten')
             ->modalSubmitAction(fn (Action $action): Action => $action->disabled($this->missingRequirements(RoundPhase::Shopping) !== []))
             ->modalWidth('3xl')
@@ -132,10 +134,13 @@ trait InteractsWithPhases
             ->schema([
                 Textarea::make('reason')
                     ->label('Grund')
+                    ->helperText('Steht auch gleich in der Nachricht an die Gruppe.')
                     ->required()
                     ->minLength(3)
                     ->maxLength(500)
-                    ->rows(3),
+                    ->rows(3)
+                    ->live(onBlur: true)
+                    ->afterStateUpdated(fn (Get $get, Set $set, ?string $state) => $set('body', app(DraftBuilder::class)->withReason((string) $get('body'), $state))),
                 ...$this->notificationFields(),
             ])
             ->action(fn (array $data) => $this->switchPhase(RoundPhase::Cancelled, $data['reason'], $data));
@@ -159,6 +164,11 @@ trait InteractsWithPhases
             ->action(function (array $data, Round $record): void {
                 $record->update(collect($data)->except(['available_products', 'pickupDates'])->all());
                 $record->logActivity('updated');
+
+                // A wider selection or a higher participant limit may take wishes waiting for the next round.
+                if ($record->phase === RoundPhase::Shopping) {
+                    app(NextRoundItems::class)->carryInto($record);
+                }
 
                 Notification::make()->title('Bestellrunde aktualisiert.')->success()->send();
                 $this->refreshRound();
@@ -252,6 +262,7 @@ trait InteractsWithPhases
         $round = $this->getRound();
 
         $hints = match (true) {
+            $round->phase === RoundPhase::Draft && $phase === RoundPhase::Shopping => $this->nextRoundHints(),
             $round->phase === RoundPhase::Negotiating && $phase === RoundPhase::Finalizing => $this->adjustmentHints(),
             $round->phase === RoundPhase::Ordering && $phase === RoundPhase::Delivery => app(SupplierOrders::class)->notOrdered($round)
                 ->map(fn (Supplier $supplier): string => "Bei „{$supplier->name}“ ist noch nicht abgehakt, dass bestellt ist.")
@@ -271,6 +282,34 @@ trait InteractsWithPhases
 
         if ($phase === RoundPhase::Completed && $refunds->isNotEmpty()) {
             $hints[] = 'Noch zurückzuzahlen: '.$refunds->map(fn ($payment): string => ($payment->user?->fullName() ?? '—').' '.Money::format($payment->refundOwedCents()))->implode(', ').'.';
+        }
+
+        return $hints;
+    }
+
+    /**
+     * At the start: what the round takes over from the carts for the next
+     * round.
+     *
+     * @return array<int, string>
+     */
+    private function nextRoundHints(): array
+    {
+        $preview = app(NextRoundItems::class)->preview($this->getRound());
+        $hints = [];
+
+        if ($preview['items'] > 0) {
+            $hints[] = sprintf(
+                'Aus den Warenkörben kommt beim Start in diese Runde, was passt: %s von %s.',
+                $preview['items'] === 1 ? '1 Artikel' : $preview['items'].' Artikel',
+                $preview['people'] === 1 ? '1 Person' : $preview['people'].' Personen',
+            );
+        }
+
+        if ($preview['staying'] > 0) {
+            $hints[] = $preview['staying'] === 1
+                ? '1 Artikel aus den Warenkörben ist nicht im Sortiment dieser Runde — er bleibt für die nächste.'
+                : $preview['staying'].' Artikel aus den Warenkörben sind nicht im Sortiment dieser Runde — sie bleiben für die nächste.';
         }
 
         return $hints;
@@ -337,6 +376,7 @@ trait InteractsWithPhases
             MarkdownEditor::make('body')
                 ->label('Nachricht')
                 ->required(fn (Get $get): bool => (bool) $get('notify'))
+                ->helperText($this->personalPartHint())
                 ->toolbarButtons([['bold', 'italic', 'link'], ['bulletList', 'orderedList'], ['undo', 'redo']])
                 ->visible(fn (Get $get): bool => (bool) $get('notify')),
             Toggle::make('all_members')
@@ -411,11 +451,11 @@ trait InteractsWithPhases
         $result = ['sent' => 0, 'failed' => []];
 
         $sent = $this->attempt(
-            function () use ($draft, $data, &$result): void {
+            function () use ($draft, $data, $kind, &$result): void {
                 $sender = app(DraftSender::class);
                 $result = $sender->send(
                     $draft,
-                    $sender->recipients($this->getRound(), (bool) ($data['all_members'] ?? false)),
+                    $sender->recipients($this->getRound(), (bool) ($data['all_members'] ?? false), $kind),
                     $this->currentUser(),
                     RoundResource::getUrl('view', ['record' => $this->getRound()]),
                 );

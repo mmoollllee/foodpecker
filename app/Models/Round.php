@@ -300,6 +300,15 @@ class Round extends Model
     }
 
     /**
+     * Whether what the person has in this round still counts as their cart:
+     * until the final order is chosen, unless they were excluded.
+     */
+    public function holdsWishesOf(User $user): bool
+    {
+        return $this->phase->holdsWishes() && ! $this->isExcluded($user);
+    }
+
+    /**
      * Number of participants who have not been excluded.
      */
     public function activeParticipantCount(): int

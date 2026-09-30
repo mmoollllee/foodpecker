@@ -3,6 +3,7 @@
 namespace App\Services\Rounds;
 
 use App\Models\CartItem;
+use App\Models\Group;
 use App\Models\Product;
 use App\Models\Round;
 use App\Services\Distribution\Distributor;
@@ -16,11 +17,14 @@ use App\Services\Distribution\PackageOption;
  * weighed out, and pays exactly their price. That is the default when the
  * packages cost no more per unit than the cheapest size; dearer ones (the
  * repacked "5 kg abgepackt") only on request.
+ *
+ * Priced in a round, or — in the carts for the next round — with the
+ * group's list prices.
  */
 class WholePackageWish
 {
     /**
-     * @var array<int, RoundPriceBook> By round id.
+     * @var array<string, RoundPriceBook> By round or group.
      */
     private array $priceBooks = [];
 
@@ -30,13 +34,13 @@ class WholePackageWish
      * The packages an amount comes in whole: the cheapest combination of
      * sizes bigger than a portion that holds it exactly.
      */
-    public function mixFor(Round $round, Product $product, float $quantity): ?PackageMix
+    public function mixFor(Round|Group $roundOrGroup, Product $product, float $quantity): ?PackageMix
     {
         if (! $product->isPortioned() || $quantity <= 0) {
             return null;
         }
 
-        $options = $this->optionsFor($round, $product);
+        $options = $this->optionsFor($roundOrGroup, $product);
         $counts = $this->distributor->wholePackageCounts($options, (float) $product->portionSize(), $quantity);
 
         return $counts === null ? null : PackageMix::fromCounts($options, $counts);
@@ -46,10 +50,10 @@ class WholePackageWish
      * Whether whole packages are the default for the amount: when they cost
      * no more per unit than the cheapest size.
      */
-    public function isSuggested(Round $round, Product $product, float $quantity): bool
+    public function isSuggested(Round|Group $roundOrGroup, Product $product, float $quantity): bool
     {
-        $mix = $this->mixFor($round, $product, $quantity);
-        $cheapest = $this->cheapestOption($round, $product);
+        $mix = $this->mixFor($roundOrGroup, $product, $quantity);
+        $cheapest = $this->cheapestOption($roundOrGroup, $product);
 
         return $mix !== null && $cheapest !== null && $this->perUnit($mix) <= $this->perUnit($cheapest);
     }
@@ -57,9 +61,9 @@ class WholePackageWish
     /**
      * The size with the lowest price per unit that can be delivered.
      */
-    public function cheapestOption(Round $round, Product $product): ?PackageOption
+    public function cheapestOption(Round|Group $roundOrGroup, Product $product): ?PackageOption
     {
-        $options = array_filter($this->optionsFor($round, $product), fn (PackageOption $option): bool => $option->available && $option->amount > 0);
+        $options = array_filter($this->optionsFor($roundOrGroup, $product), fn (PackageOption $option): bool => $option->available && $option->amount > 0);
 
         usort($options, fn (PackageOption $a, PackageOption $b): int => [$this->perUnit($a), -$a->amount] <=> [$this->perUnit($b), -$b->amount]);
 
@@ -70,10 +74,10 @@ class WholePackageWish
      * What a cart item's whole packages are, e.g. "1 × 25 kg Sack, 1 × 5 kg
      * abgepackt".
      */
-    public function describe(Round $round, CartItem $item): ?string
+    public function describe(Round|Group $roundOrGroup, CartItem $item): ?string
     {
         return $item->wantsWholePackages()
-            ? $this->mixFor($round, $item->product, $item->effectiveMin())?->describe()
+            ? $this->mixFor($roundOrGroup, $item->product, $item->effectiveMin())?->describe()
             : null;
     }
 
@@ -99,10 +103,11 @@ class WholePackageWish
     /**
      * @return array<int, PackageOption>
      */
-    private function optionsFor(Round $round, Product $product): array
+    private function optionsFor(Round|Group $roundOrGroup, Product $product): array
     {
         $product->loadMissing(['priceTiers', 'groupPriceTiers']);
+        $key = ($roundOrGroup instanceof Round ? 'round:' : 'group:').$roundOrGroup->getKey();
 
-        return ($this->priceBooks[$round->id] ??= RoundPriceBook::for($round))->optionsFor($product);
+        return ($this->priceBooks[$key] ??= RoundPriceBook::for($roundOrGroup))->optionsFor($product);
     }
 }

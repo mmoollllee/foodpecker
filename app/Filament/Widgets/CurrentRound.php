@@ -4,17 +4,20 @@ namespace App\Filament\Widgets;
 
 use App\Enums\RoundPhase;
 use App\Filament\Pages\MyCart;
+use App\Filament\Pages\NextRound;
 use App\Filament\Resources\Rounds\RoundResource;
 use App\Models\Group;
 use App\Models\Round;
 use App\Models\User;
 use App\Services\Money\Money;
+use App\Services\Rounds\NextRoundItems;
 use Filament\Facades\Filament;
 use Filament\Widgets\Widget;
 
 /**
  * A group runs one round at a time — this is it, at a glance. Without a
- * running round it points to the last one and to starting the next.
+ * running round it points to the last one, to what the carts hold for the
+ * next and to starting it.
  */
 class CurrentRound extends Widget
 {
@@ -30,7 +33,7 @@ class CurrentRound extends Widget
         $user = auth()->user();
 
         if (! $tenant instanceof Group || ! $user instanceof User) {
-            return ['round' => null, 'lastRound' => null, 'myDraft' => null, 'canCreate' => false];
+            return ['round' => null, 'lastRound' => null, 'myDraft' => null, 'canCreate' => false, 'nextRound' => ['items' => 0, 'people' => 0, 'goods_cents' => 0], 'nextRoundUrl' => null, 'cartUrl' => null];
         }
 
         $round = $tenant->runningRound()?->load(['lead', 'participants', 'pickupDates']);
@@ -46,6 +49,9 @@ class CurrentRound extends Widget
                 'canCreate' => $user->can('create', Round::class),
                 'urlFor' => fn (Round $round): string => RoundResource::getUrl('view', ['record' => $round]),
                 'createUrl' => RoundResource::getUrl('create'),
+                'nextRound' => app(NextRoundItems::class)->summaryFor($tenant),
+                'nextRoundUrl' => NextRound::getUrl(),
+                'cartUrl' => MyCart::getUrl(),
             ];
         }
 

@@ -17,6 +17,10 @@
         <strong class="text-gray-950 dark:text-white">Du hast noch {{ $myOpenVotes }} {{ $myOpenVotes === 1 ? 'offene Stimme' : 'offene Stimmen' }}.</strong>
     @endif
 
+    <x-slot name="actions">
+        <x-foodpecker.action :action="($this->remindAction)(['kind' => 'vote_reminder'])" />
+    </x-slot>
+
     <x-slot name="details">
         @include('filament.rounds.partials.proposals', ['round' => $round])
     </x-slot>

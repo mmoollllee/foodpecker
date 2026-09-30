@@ -2,6 +2,7 @@
 
 use App\Enums\RoundPhase;
 use App\Filament\Resources\Rounds\Pages\CreateRound;
+use App\Models\CartItem;
 use App\Models\Round;
 use Filament\Forms\Components\Repeater;
 use Filament\Schemas\Components\Wizard;
@@ -101,4 +102,20 @@ it('takes a deadline on the same day as the suggested one before it', function (
         ->assertHasNoFormErrors();
 
     $undoRepeaterFake();
+});
+
+it('preselects what the carts hold for the next round when the round is started from them', function () {
+    $rice = productWithTier($this->group);
+    productWithTier($this->group);
+    CartItem::factory()->forNextRound($this->group)->exact(4)->create(['user_id' => $this->lead->id, 'product_id' => $rice->id]);
+
+    Livewire::withQueryParams(['aus_warenkoerben' => 1])
+        ->test(CreateRound::class)
+        ->assertSet('data.available_products', [(string) $rice->id]);
+});
+
+it('preselects nothing for a round started otherwise', function () {
+    CartItem::factory()->forNextRound($this->group)->exact(4)->create(['user_id' => $this->lead->id, 'product_id' => productWithTier($this->group)->id]);
+
+    Livewire::test(CreateRound::class)->assertSet('data.available_products', []);
 });

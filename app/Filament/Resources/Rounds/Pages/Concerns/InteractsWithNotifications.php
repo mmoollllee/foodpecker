@@ -3,8 +3,12 @@
 namespace App\Filament\Resources\Rounds\Pages\Concerns;
 
 use App\Enums\NotificationKind;
+use App\Enums\ProposalStatus;
+use App\Enums\RoundPhase;
 use App\Filament\Resources\Rounds\RoundResource;
 use App\Models\NotificationDraft;
+use App\Models\OrderProposal;
+use App\Models\Payment;
 use App\Models\User;
 use App\Services\Notifications\DraftBuilder;
 use App\Services\Notifications\DraftSender;
@@ -20,7 +24,8 @@ use Filament\Support\Icons\Heroicon;
 
 /**
  * Manual notifications: the system drafts a summary of what changed, the
- * lead edits it and sends it by mail — no automatic spam.
+ * lead edits it and sends it by mail — no automatic spam. Reminders go only
+ * to those who still have to vote or pay.
  */
 trait InteractsWithNotifications
 {
@@ -34,7 +39,10 @@ trait InteractsWithNotifications
             ->schema([
                 Select::make('kind')
                     ->label('Anlass')
-                    ->options(NotificationKind::class)
+                    ->options(fn (): array => collect(NotificationKind::cases())
+                        ->filter(fn (NotificationKind $kind): bool => ! $kind->isReminder() || $this->canRemind($kind))
+                        ->mapWithKeys(fn (NotificationKind $kind): array => [$kind->value => $kind->getLabel()])
+                        ->all())
                     ->default(fn (): string => NotificationKind::forPhase($this->getRound()->phase)->value)
                     ->required(),
             ])
@@ -63,20 +71,30 @@ trait InteractsWithNotifications
                 ...($this->draftFromArguments($arguments)?->only(['subject', 'body']) ?? []),
                 'all_members' => app(DraftSender::class)->defaultsToAllMembers($this->getRound()),
             ])
-            ->schema([
-                TextInput::make('subject')
-                    ->label('Betreff')
-                    ->required()
-                    ->maxLength(255),
-                MarkdownEditor::make('body')
-                    ->label('Nachricht')
-                    ->required()
-                    ->toolbarButtons([['bold', 'italic', 'link'], ['bulletList', 'orderedList'], ['undo', 'redo']]),
-                Toggle::make('all_members')
-                    ->label('An alle Gruppenmitglieder (statt nur an die Teilnehmer der Runde)')
-                    ->live(),
-                Text::make(fn (Get $get): string => 'Empfänger: '.$this->recipientNames((bool) $get('all_members'))),
-            ])
+            ->schema(function (array $arguments): array {
+                $kind = $this->draftFromArguments($arguments)?->kind;
+
+                return [
+                    TextInput::make('subject')
+                        ->label('Betreff')
+                        ->required()
+                        ->maxLength(255),
+                    MarkdownEditor::make('body')
+                        ->label('Nachricht')
+                        ->required()
+                        ->helperText($this->personalPartHint())
+                        ->toolbarButtons([['bold', 'italic', 'link'], ['bulletList', 'orderedList'], ['undo', 'redo']]),
+                    Toggle::make('all_members')
+                        ->label('An alle Gruppenmitglieder (statt nur an die Teilnehmer der Runde)')
+                        ->hidden((bool) $kind?->isReminder())
+                        ->live(),
+                    Text::make(fn (Get $get): string => 'Empfänger: '.$this->recipientNames((bool) $get('all_members'), $kind).match ($kind) {
+                        NotificationKind::VoteReminder => ' — nur wer noch nicht abgestimmt hat',
+                        NotificationKind::PaymentReminder => ' — nur wer noch nicht bezahlt hat',
+                        default => '',
+                    }),
+                ];
+            })
             ->extraModalFooterActions(fn (Action $action): array => [
                 $action->makeModalSubmitAction('saveOnly', arguments: ['save_only' => true])
                     ->label('Nur speichern')
@@ -105,7 +123,7 @@ trait InteractsWithNotifications
                         $sender = app(DraftSender::class);
                         $result = $sender->send(
                             $draft,
-                            $sender->recipients($this->getRound(), (bool) $data['all_members']),
+                            $sender->recipients($this->getRound(), (bool) ($data['all_members'] ?? false), $draft->kind),
                             $this->currentUser(),
                             RoundResource::getUrl('view', ['record' => $this->getRound()]),
                         );
@@ -159,9 +177,71 @@ trait InteractsWithNotifications
             });
     }
 
-    protected function recipientNames(bool $allMembers): string
+    /**
+     * Reminds only those who still have to vote or pay: the reminder is
+     * drafted right away and opens for a last look before it goes out.
+     */
+    public function remindAction(): Action
     {
-        $recipients = app(DraftSender::class)->recipients($this->getRound(), $allMembers);
+        return Action::make('remind')
+            ->label(fn (array $arguments): string => $this->reminderKind($arguments) === NotificationKind::VoteReminder ? 'An fehlende Stimmen erinnern' : 'An offene Zahlungen erinnern')
+            ->icon(Heroicon::OutlinedBellAlert)
+            ->color('gray')
+            ->size('sm')
+            ->visible(fn (array $arguments): bool => $this->canManage() && $this->canRemind($this->reminderKind($arguments)))
+            ->action(function (array $arguments): void {
+                $kind = $this->reminderKind($arguments);
+
+                if ($kind === null || ! $this->canRemind($kind)) {
+                    return;
+                }
+
+                $draft = app(DraftBuilder::class)->buildDraft($this->getRound(), $kind, $this->currentUser());
+
+                $this->refreshRound();
+                $this->replaceMountedAction('sendDraft', ['draft' => $draft->id]);
+            });
+    }
+
+    /**
+     * Whether anybody is left to remind — judged from what the page shows.
+     */
+    protected function canRemind(?NotificationKind $kind): bool
+    {
+        $round = $this->getRound();
+
+        return match ($kind) {
+            NotificationKind::VoteReminder => $round->phase === RoundPhase::Finalizing
+                && $round->proposals
+                    ->where('status', ProposalStatus::Published)
+                    ->contains(fn (OrderProposal $proposal): bool => ($this->consensusFor($proposal)?->pendingUserIds() ?? []) !== []),
+            NotificationKind::PaymentReminder => $round->phase !== RoundPhase::Cancelled
+                && $round->payments->contains(fn (Payment $payment): bool => (int) $payment->user_id !== (int) $round->lead_user_id && $payment->outstandingCents() > 0),
+            default => false,
+        };
+    }
+
+    /**
+     * @param  array<string, mixed>  $arguments
+     */
+    protected function reminderKind(array $arguments): ?NotificationKind
+    {
+        $kind = NotificationKind::tryFrom((string) ($arguments['kind'] ?? ''));
+
+        return $kind?->isReminder() ? $kind : null;
+    }
+
+    /**
+     * Tells the lead what every mail adds for its recipient.
+     */
+    protected function personalPartHint(): string
+    {
+        return 'Unter dem Text steht in jeder Mail, was nur die Person betrifft: ihre fehlenden Stimmen und ihr offener Betrag.';
+    }
+
+    protected function recipientNames(bool $allMembers, ?NotificationKind $kind = null): string
+    {
+        $recipients = app(DraftSender::class)->recipients($this->getRound(), $allMembers, $kind);
 
         return $recipients->isEmpty()
             ? 'niemand'

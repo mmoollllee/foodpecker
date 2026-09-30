@@ -30,6 +30,10 @@ it('sends an invitation mail with a clickable button', function () {
     });
 });
 
+it('lets the invited person reply to whoever invited them', function () {
+    Mail::assertSent(GroupInvitationMail::class, fn (GroupInvitationMail $mail): bool => $mail->hasReplyTo($this->owner->email));
+});
+
 it('sends people who already have an account to the login and lets them join afterwards', function () {
     $friend = User::factory()->create(['email' => 'Friend@Example.org']);
 

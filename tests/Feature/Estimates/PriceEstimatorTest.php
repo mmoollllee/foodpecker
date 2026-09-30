@@ -61,3 +61,30 @@ it('prices whole packages of a weighed-out product at their own price', function
         ->toBe(['from' => 2898, 'to' => 2898, 'perUnit' => 280.0])
         ->and($this->estimator->estimateWish($this->round, $this->rice, $this->cleo->id, 10, 10)['to'])->toBe(3863);
 });
+
+it('estimates the carts for the next round with the list prices, without fees', function () {
+    CartItem::factory()->forNextRound($this->group)->exact(4)->create(['user_id' => $this->ben->id, 'product_id' => $this->rice->id]);
+    CartItem::factory()->forNextRound($this->group)->exact(4)->create(['user_id' => $this->cleo->id, 'product_id' => $this->rice->id]);
+    RoundPackagePrice::create(['round_id' => $this->round->id, 'price_tier_id' => $this->rice->priceTiers->first()->id, 'price_cents' => 2500]);
+
+    $estimate = $this->estimator->estimateNextRound($this->group);
+
+    expect($estimate->forProduct($this->rice->id)->shareCentsFor($this->ben->id))->toBe(1400)
+        ->and($estimate->totalCentsFor($this->ben->id))->toBe(1400)
+        ->and($estimate->forProduct($this->rice->id)->freeQuantity())->toBe(2.0)
+        ->and($estimate->forProduct($this->rice->id)->shareCentsFor($this->anna->id))->toBe(0);
+});
+
+it('leaves products the group can no longer order out of the estimate for the next round', function () {
+    CartItem::factory()->forNextRound($this->group)->exact(4)->create(['user_id' => $this->ben->id, 'product_id' => $this->rice->id]);
+    $this->rice->delete();
+
+    expect($this->estimator->estimateNextRound($this->group)->goodsCents())->toBe(0);
+});
+
+it('prices a wish for the next round with what the others have in their carts for it, without fees', function () {
+    CartItem::factory()->forNextRound($this->group)->exact(5)->create(['user_id' => $this->ben->id, 'product_id' => $this->rice->id]);
+
+    expect($this->estimator->estimateWish($this->group, $this->rice, $this->cleo->id, 5, 5))
+        ->toBe(['from' => 1400, 'to' => 1400, 'perUnit' => 280.0]);
+});

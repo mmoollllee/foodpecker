@@ -17,7 +17,7 @@ use App\Models\ProposalVote;
  *     block an item they didn't order.
  *   - An item is approved when every stakeholder voted thumbs up.
  *   - A vote counts for every proposal of the round that gives the person
- *     the same share at no higher price — also for later versions — so
+ *     the same share costing at most 2 % more — also for later versions — so
  *     only changed shares need a new vote (VoteBook).
  *   - A proposal is unanimous when every item is approved and no excluded
  *     participant is still part of it.

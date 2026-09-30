@@ -53,6 +53,7 @@ trait InteractsWithCarts
                     ))
                     ->searchable()
                     ->required()
+                    ->live()
                     ->visible(fn (): bool => $this->canManage())
                     ->columnSpanFull(),
                 CartItemForm::productSelect(
@@ -60,7 +61,13 @@ trait InteractsWithCarts
                         ->orderBy('name')
                         ->pluck('name', 'products.id')
                         ->all(),
-                    round: fn (): Round => $this->getRound(),
+                    roundOrGroup: fn (): Round => $this->getRound(),
+                    // What the person has in the round already is changed in the carts table.
+                    taken: fn (Get $get): array => $this->getRound()->cartItems
+                        ->where('user_id', $this->canManage() && filled($get('user_id')) ? (int) $get('user_id') : $this->currentUser()->id)
+                        ->pluck('product_id')
+                        ->map(fn ($id): int => (int) $id)
+                        ->all(),
                 ),
                 CartItemForm::productCard(),
                 ...CartItemForm::quantityFields(fn (): Round => $this->getRound()),
@@ -78,7 +85,7 @@ trait InteractsWithCarts
                     : $this->currentUser();
 
                 $saved = $this->attempt(
-                    fn () => app(CartService::class)->save($this->getRound(), $user, $data),
+                    fn () => app(CartService::class)->save($this->getRound(), $user, $data, by: $this->currentUser()),
                     'Artikel konnte nicht gespeichert werden',
                 );
 
@@ -113,19 +120,12 @@ trait InteractsWithCarts
             })
             ->modalSubmitActionLabel(fn (array $arguments): string => $this->cartItemFromArguments($arguments) ? 'Speichern' : 'In den Warenkorb')
             ->fillForm(function (array $arguments): array {
-                $item = $this->cartItemFromArguments($arguments);
+                // Nothing in the round yet: what the person has in the cart for the next round moves in when saved.
+                $item = $this->cartItemFromArguments($arguments) ?? $this->waitingItemFromArguments($arguments);
 
-                if ($item === null) {
-                    return [
-                        'product_id' => $this->cartProductFromArguments($arguments)?->id,
-                        'quantity_mode' => QuantityMode::Exact->value,
-                    ];
-                }
-
-                return [
-                    ...$item->only(['product_id', 'exact_quantity', 'min_quantity', 'max_quantity', 'preferred_price_tier_id', 'exact_only', 'notes']),
-                    'quantity_mode' => $item->quantity_mode->value,
-                    'whole_packages' => $item->wantsWholePackages(),
+                return $item !== null ? CartItemForm::formData($item) : [
+                    'product_id' => $this->cartProductFromArguments($arguments)?->id,
+                    'quantity_mode' => QuantityMode::Exact->value,
                 ];
             })
             ->schema(fn (array $arguments): array => [
@@ -161,7 +161,7 @@ trait InteractsWithCarts
                 $product = $this->cartProductFromArguments($arguments);
 
                 $saved = $owner && $product && $this->attempt(
-                    fn () => app(CartService::class)->save($this->getRound(), $owner, [...$data, 'product_id' => $product->id]),
+                    fn () => app(CartService::class)->save($this->getRound(), $owner, [...$data, 'product_id' => $product->id], by: $this->currentUser()),
                     'Warenkorb konnte nicht gespeichert werden',
                 );
 
@@ -214,6 +214,20 @@ trait InteractsWithCarts
 
         return $this->getRound()->cartItems->firstWhere('product_id', $productId)?->product
             ?? $this->getRound()->availableProductsForCart()->find($productId);
+    }
+
+    /**
+     * The wish the cart owner has for the product in the cart for the next
+     * round.
+     *
+     * @param  array<string, mixed>  $arguments
+     */
+    protected function waitingItemFromArguments(array $arguments): ?CartItem
+    {
+        return $this->getRound()->group->nextRoundItems()
+            ->where('user_id', (int) ($arguments['user'] ?? 0))
+            ->where('product_id', (int) ($arguments['product'] ?? 0))
+            ->first();
     }
 
     /**

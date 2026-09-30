@@ -5,16 +5,22 @@ namespace App\Models;
 use App\Enums\ProductUnit;
 use App\Enums\QuantityMode;
 use Database\Factories\CartItemFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/**
+ * A wish in somebody's cart — for the round that is shopping, or, without a
+ * round, for the next one: that round takes it over when it starts.
+ */
 class CartItem extends Model
 {
     /** @use HasFactory<CartItemFactory> */
     use HasFactory;
 
     protected $fillable = [
+        'group_id',
         'round_id',
         'user_id',
         'product_id',
@@ -26,6 +32,8 @@ class CartItem extends Model
         'exact_only',
         'whole_packages',
         'notes',
+        'carried_over_at',
+        'returned_from_round_id',
     ];
 
     protected function casts(): array
@@ -37,12 +45,39 @@ class CartItem extends Model
             'max_quantity' => 'decimal:3',
             'exact_only' => 'boolean',
             'whole_packages' => 'boolean',
+            'carried_over_at' => 'datetime',
         ];
+    }
+
+    /**
+     * An item in a round belongs to the round's group.
+     */
+    protected static function booted(): void
+    {
+        static::creating(function (self $item): void {
+            if ($item->group_id === null && $item->round_id !== null) {
+                $item->group_id = Round::query()->whereKey($item->round_id)->value('group_id');
+            }
+        });
+    }
+
+    public function group(): BelongsTo
+    {
+        return $this->belongsTo(Group::class);
     }
 
     public function round(): BelongsTo
     {
         return $this->belongsTo(Round::class);
+    }
+
+    /**
+     * The round a wish for the next round came back from — cancelled, or it
+     * didn't order the product for this person.
+     */
+    public function returnedFrom(): BelongsTo
+    {
+        return $this->belongsTo(Round::class, 'returned_from_round_id');
     }
 
     public function user(): BelongsTo
@@ -58,6 +93,48 @@ class CartItem extends Model
     public function preferredTier(): BelongsTo
     {
         return $this->belongsTo(PriceTier::class, 'preferred_price_tier_id');
+    }
+
+    /**
+     * Items without a round, waiting for the next one.
+     */
+    public function scopeForNextRound(Builder $query): Builder
+    {
+        return $query->whereNull('round_id');
+    }
+
+    public function isForNextRound(): bool
+    {
+        return $this->round_id === null;
+    }
+
+    /**
+     * Taken over from what its owner had in the cart for the next round, and
+     * not looked at since.
+     */
+    public function isCarriedOver(): bool
+    {
+        return $this->round_id !== null && $this->carried_over_at !== null;
+    }
+
+    /**
+     * The wish as `CartService` takes it — to move it into a round or back.
+     *
+     * @return array{product_id: int, quantity_mode: QuantityMode, exact_quantity: float|null, min_quantity: float|null, max_quantity: float|null, preferred_price_tier_id: int|null, whole_packages: bool, exact_only: bool, notes: string|null}
+     */
+    public function wish(): array
+    {
+        return [
+            'product_id' => (int) $this->product_id,
+            'quantity_mode' => $this->quantity_mode,
+            'exact_quantity' => $this->exact_quantity !== null ? (float) $this->exact_quantity : null,
+            'min_quantity' => $this->min_quantity !== null ? (float) $this->min_quantity : null,
+            'max_quantity' => $this->max_quantity !== null ? (float) $this->max_quantity : null,
+            'preferred_price_tier_id' => $this->preferred_price_tier_id !== null ? (int) $this->preferred_price_tier_id : null,
+            'whole_packages' => (bool) $this->whole_packages,
+            'exact_only' => (bool) $this->exact_only,
+            'notes' => $this->notes,
+        ];
     }
 
     public function effectiveMin(): float

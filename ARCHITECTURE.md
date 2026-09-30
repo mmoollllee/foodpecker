@@ -1,9 +1,10 @@
 # Foodpecker — Architektur
 
-> Stand: 2026-09-29 — Prototyp nach dem ersten Testlauf und dem Nachstellen der
-> Bestellungen 4–6 der Lebensmittelkoop-Alb überarbeitet. Entscheidungen
-> sind dokumentiert, aber bewusst unterspezifiziert: lieber 80 % Lösung mit
-> klarer Begründung als 100 % Theorie ohne Code.
+> Stand: 2026-09-30 — Prototyp nach dem ersten Testlauf und dem Nachstellen der
+> Bestellungen 4–6 der Lebensmittelkoop-Alb überarbeitet, dazu der Warenkorb
+> für die nächste Runde (§9a). Entscheidungen sind dokumentiert, aber bewusst
+> unterspezifiziert: lieber 80 % Lösung mit klarer Begründung als 100 % Theorie
+> ohne Code.
 
 Diese Datei begleitet die Implementierung in diesem Repo. Die fachliche Wahrheit
 steht in [`docs/concept.md`](docs/concept.md); hier wird festgehalten, **wie**
@@ -84,7 +85,8 @@ Gruppen dürfen dabei nicht kaputtgehen.
 - Gesperrt, solange eine Runde in Zahlung, Bestellung, Lieferung oder Abholung
   ist — da sind Geld oder Ware unterwegs.
 - **Gelöscht** werden Runden (samt Warenkörben, Vorschlägen, Zahlungen, Notizen,
-  Dokumenten und Verlauf), Mitgliedschaften, Einladungen und alles, was nur die
+  Dokumenten und Verlauf), die Warenkörbe für die nächste Runde (vor den
+  Produkten, auf die sie zeigen), Mitgliedschaften, Einladungen und alles, was nur die
   Gruppe sehen konnte: private Lieferanten/Produkte (mit Bild), eigene
   Gebinde (auch an geteilten Produkten, samt ihrer Preis-Historie), Notizen,
   Dokumente, Verlauf und Preis-Historie an privaten Einträgen. Dateien werden
@@ -121,9 +123,11 @@ User ──┬──< GroupUser (pivot, role) >── Group ─< GroupInvitation
        │                                  │    (group_id = Eigentümer, visibility, Product: soft deletes, portion_size)
        │                                  ├──< SupplierAccount (Kundennummer, Selbstabholung — pro Gruppe und Lieferant)
        │                                  │
+       │                                  ├──< CartItem (ohne Runde = für die nächste)
+       │                                  │
        │                                  └──< Round ──┬──< RoundParticipant (removed + Grund = ausgeschlossen)
        │                                               ├──< PickupDate (Zeitfenster von–bis)
-       └──< CartItem >──── Round                       ├──< RoundSupplier (angefragt, Rückmeldung, Versand, Gutschrift, bestellt, angekommen)
+       └──< CartItem >──── Round (optional)            ├──< RoundSupplier (angefragt, Rückmeldung, Versand, Gutschrift, bestellt, angekommen)
                                                        ├──< RoundPackagePrice (bestätigter Preis, lieferbar)
                                                        ├──< OrderProposal (based_on → kopierter Vorschlag) ──< ProposalItem (ein Produkt, gestrichen?, angekommen)
                                                        │                       ├─< ProposalItemPackage (Gebinde-Snapshot × Anzahl)
@@ -146,6 +150,16 @@ Prozente sind `decimal(5,2)` und werden im `Money`-Service angewendet.
 
 **Mengen** sind `decimal(12,3)` mit Einheit am Produkt (`ProductUnit`-Enum:
 `kg`, `g`, `l`, `ml`, `stk`, `glas`, `pkg`).
+
+**Warenkorb-Artikel gehören einer Gruppe** (`cart_items.group_id`, beim
+Anlegen aus der Runde übernommen) **und optional einer Runde**: Ohne Runde
+(`round_id = null`) warten sie auf die nächste (§9a). Übernommene
+merken sich, wann (`carried_over_at`, bis ihr Besitzer sie ändert oder
+bestätigt), zurückgekommene, aus welcher Runde (`returned_from_round_id`).
+Jedes Produkt liegt pro Person nur einmal im Warenkorb — in der laufenden
+Runde oder für die nächste (§9a). Das sichert nur der `CartService`: Der
+Unique-Index `(round_id, user_id, product_id)` greift bei `NULL` nicht, und
+MariaDB kennt keine partiellen Indizes.
 
 **Vorschlagspositionen speichern ihre Gebinde als Snapshot**
 (`proposal_item_packages`: Bezeichnung, Inhalt, bestätigter und Listenpreis,
@@ -405,7 +419,10 @@ den aktuellen Wünschen der Gruppe — pro Person und Produkt, inklusive
 Beiträgen, ohne Versand. Beim Eintippen einer Menge schätzt `estimateWish()`
 den Preis mit den Wünschen aller anderen, bei flexiblen Wünschen als Spanne.
 In der Anpassung zeigt der Entwurf pro Person die Abweichung zur Schätzung mit
-Listenpreisen.
+Listenpreisen. Die Warenkörbe für die nächste Runde schätzt `estimateNextRound()`
+genauso, mit den Listenpreisen der Gruppe (`RoundPriceBook::for($group)`) und
+ohne Beiträge — `RoundEstimate` ohne Runde rechnet keine; `estimateWish()`
+nimmt dafür statt der Runde die Gruppe.
 
 Tests: `tests/Feature/Money/`, `tests/Feature/Estimates/`.
 
@@ -545,8 +562,9 @@ laufende Runde vorbei ist. Vorbereiten darf man ihn schon vorher. Das Dashboard
 ist darauf zugeschnitten: zuerst „Was steht für dich an?“ (`MyTasks`), dann
 „Aktuelle Bestellrunde“ (`CurrentRound`), zuletzt die Kennzahlen der Gruppe.
 „Mein Warenkorb“ gehört immer zur laufenden Runde — änderbar im Einkauf,
-danach nur noch lesbar. Die Runden-Liste kennt nur „Aktuell“ (laufende Runde
-und eigene Entwürfe) und „Historie“ (abgeschlossen und abgebrochen).
+danach nur noch lesbar; alles andere wartet auf die nächste Runde (§9a). Die Runden-Liste
+kennt nur „Aktuell“ (laufende Runde und eigene Entwürfe) und „Historie“
+(abgeschlossen und abgebrochen).
 
 Implementierung: `App\Services\Rounds\PhaseTransitioner` mit `nextPhase()`,
 `previousPhase()`, `missingRequirements()` (für die Checkliste im
@@ -557,6 +575,89 @@ als „Zuletzt tatsächlich bezahlt“ (bei öffentlichen Produkten auch die and
 Gruppen, anonym als „andere Gruppe“).
 
 Tests: `tests/Feature/Rounds/PhaseTransitionerTest.php`.
+
+---
+
+## 9a. Ein Warenkorb, auch für die nächste Runde
+
+**Konzept-Anforderung**: Bedarf festhalten, wenn er entsteht, und eine Runde
+starten, wenn sich das lohnt — mit einem einzigen Warenkorb. Ein Wunsch für die
+nächste Runde ist ein Warenkorb-Artikel ohne Runde, mit denselben Feldern und
+Regeln (`CartService::saveForNextRound()`: ganze Portionen, ganze Gebinde mit
+den Listenpreisen der Gruppe, Packungsgröße ohne Toleranz, die kommt erst mit
+der Runde). Alles, was eine Runde rechnet — Verteilung, Vorschläge, Schätzung,
+Lieferanten-Mails —, liest Warenkörbe über `$round->cartItems()`/`activeCartItems()`
+und sieht die nächste Runde deshalb nicht.
+
+**Wohin ein Wunsch kommt**, entscheidet `CartService::put()` mit
+`destinationFor()`: in die Runde, die einkauft, wenn sie das Produkt führt und
+die Person dort einkaufen darf (`RoundPolicy::shop`) — sonst in die nächste
+Runde. Ein geänderter Wunsch für die nächste Runde wechselt beim Speichern in
+die Runde, wenn sie ihn jetzt nimmt; ein Artikel der Runde bleibt in ihr.
+„Mein Warenkorb“ hat deshalb nur eine Aktion zum Hinzufügen, eine zum Ändern
+und eine zum Entfernen.
+
+**Jedes Produkt nur einmal**: Zum Warenkorb einer Person gehören ihre Wünsche
+für die nächste Runde und die in der laufenden Runde, bis deren Bestellung
+steht — bis dahin kann die Runde zurück in den Einkauf
+(`CartService::cartOf()`, `Round::holdsWishesOf()`). `put()` lehnt ein Produkt
+ab, das schon darin ist; geändert wird es dort. Solange die Runde es in der
+Anpassung oder Bestätigung noch hält, kommt es deshalb auch nicht in den
+Warenkorb für die nächste Runde — erst ab der Zahlung, wenn die Bestellung
+steht. `save()` nimmt beim Speichern in die Runde den Wunsch der Person für
+die nächste Runde mit; auf der Rundenseite ist eine leere Zelle damit
+vorbelegt. Ändert ihn jemand anderes als der Besitzer (der Lead), bleibt er
+„bitte prüfen“ markiert. Im Dialog „Produkt hinzufügen“ stehen Produkte aus
+dem Warenkorb mit „schon im Warenkorb“ und lassen sich nicht wählen; die
+Kacheln im Sortiment zeigen sie mit „Ändern“, solange sie sich ändern lassen.
+
+`NextRoundItems` übernimmt und gibt zurück:
+
+| Wann | Was passiert |
+|---|---|
+| Wechsel in den Einkauf (Start und Rücksprung aus der Anpassung), „Eckdaten bearbeiten“ im Einkauf | `carryInto()`: Jeder Wunsch für die nächste Runde geht über `CartService::save()` in die Runde — mit allen ihren Regeln (Sortiment, Teilnehmerlimit, Portionen, Gebinde, Toleranz). Reihenfolge nach dem Datum im Warenkorb, damit beim Limit zuerst drankommt, wer zuerst etwas hineingelegt hat. Der Artikel behält sein Datum und bekommt `carried_over_at`; was nicht passt, wartet weiter. Dass die Person dasselbe Produkt schon in der Runde hat, kommt nicht vor — der Warenkorb hält jedes Produkt nur einmal. |
+| Bestätigung → Zahlung | `returnUnordered()`: Wünsche, die die finale Bestellung nicht erfüllt (gestrichen, oder die Person bekommt 0), kommen als Kopie zurück in den Warenkorb für die nächste Runde. Ab hier ändert sich die Bestellung nur noch durch Abbruch. |
+| … → Abgebrochen | `returnAll()`: alle Wünsche als Kopie — die Runde behält ihre Warenkörbe für die Historie. |
+
+Zurückgegeben wird nicht an Ausgeschlossene (sonst kreisen Wünsche von Leuten,
+die sich nicht melden, von Runde zu Runde) und nicht an frühere Mitglieder; was
+jemand inzwischen selbst für die nächste Runde in den Warenkorb gelegt hat,
+bleibt. Austritt und Entfernen aus der Gruppe leeren den Warenkorb für die
+nächste Runde (`GroupMembership`). Der `KoopAlbSeeder` spielt die alten
+Bestellungen mit einem `NextRoundItems` nach, das nichts übernimmt und nichts
+zurückgibt — damals überlebten Warenkörbe eine Runde nicht.
+
+**Oberfläche**:
+
+- „Mein Warenkorb“ (`MyCart`) zeigt einen Warenkorb mit bis zu zwei Teilen:
+  „In ‚Runde‘“ (änderbar im Einkauf, danach nur lesbar) und „Für die nächste
+  Runde“ — im Einkauf mit dem Grund pro Artikel
+  (`NextRoundItems::reasonsFor()`, das die Regeln über
+  `CartService::problemWith()` prüft, ohne zu speichern), sonst mit dem
+  geschätzten Warenwert. Übernommene Artikel stehen mit „Im Korb seit … · bitte
+  prüfen“ in der Runde, bis man sie ändert oder „Passt alles“ klickt
+  (`CartService::markReviewed()`). Das Sortiment ist das der Runde, solange man
+  dort einkauft, sonst das der Gruppe; der Dialog „Produkt hinzufügen“ bietet
+  immer alle Produkte der Gruppe und sagt, wohin ein Produkt kommt.
+- „Nächste Runde“ (`NextRound`): was die Warenkörbe für die nächste Runde
+  halten, pro Lieferant mit Personen, Mengen, Gebinden, freiem Platz und
+  Warenwert. Wer Runden anlegen darf, startet dort „Runde damit anlegen“ —
+  `CreateRound` wählt mit `?aus_warenkoerben=1` diese Produkte im Sortiment vor.
+- Dashboard: Ohne laufende Runde bekommt, wer Runden anlegen darf, einen
+  Hinweis, sobald mindestens zwei Personen etwas für die nächste Runde im
+  Warenkorb haben (`MyTasks`); „Aktuelle Bestellrunde“ nennt, was darin liegt.
+  Im Einkauf erinnert `MyTasks` ans Prüfen der übernommenen Artikel.
+- Der Start-Dialog nennt, wie viel übernommen wird und was wartet
+  (`NextRoundItems::preview()`), die Mail zum Start sagt, dass es schon in der
+  Runde liegt. Auf der Rundenseite sieht der Lead in den Eckdaten und am Rahmen
+  der Mengen, welche übernommenen Wünsche noch niemand angeschaut hat.
+
+Bewusst **nicht** automatisch: Eine Runde startet nie von allein, weil sie einen
+Lead und einen Abholort braucht, und Mails verschickt die Plattform nur von
+Hand. Wünsche für die nächste Runde verfallen nicht — sie zeigen ihr Datum.
+
+Tests: `tests/Feature/Rounds/NextRoundItemsTest.php`, `CartServiceTest.php`,
+`tests/Feature/Filament/NextRoundTest.php`, `MyCartTest.php`.
 
 ---
 
@@ -574,8 +675,10 @@ Die fachliche Regel steht in [`docs/concept.md`](docs/concept.md) (Abschnitt
 - **Stimmen gelten weiter** (`VoteBook`): Eine Stimme zählt für jeden
   Vorschlag der Runde, der der Person dieselbe Menge gibt (bei ganzen
   Packungen dieselben Packungen — auch bei Portionsware, die ganz statt
-  abgewogen kommt, oder umgekehrt) und höchstens 1 Cent mehr kostet — auch für
-  Vorschläge, die erst später entstehen. Gab jemand zur selben Menge mehrere
+  abgewogen kommt, oder umgekehrt) und höchstens 2 % mehr kostet als der
+  Anteil, über den sie abgestimmt hat (mindestens 1 Cent Rundungsspielraum) —
+  auch für Vorschläge, die erst später entstehen. Gemessen wird immer am
+  Preis der Stimme, kleine Schritte summieren sich also nicht unbemerkt. Gab jemand zur selben Menge mehrere
   Stimmen ab, zählt die letzte (Daumen hoch wie runter). Eigene Stimmen am
   Vorschlag gehen immer vor. Die Oberfläche zeigt übernommene Stimmen als
   „übernommen“ mit dem Vorschlag, aus dem sie stammen. So müssen nach einer
@@ -616,10 +719,19 @@ gemachten Änderungen zusammenfasst.
 
 - Tabelle `notification_drafts` mit `kind` (Enum `NotificationKind`), Betreff,
   Text, `sent_at`, `sent_by_user_id`, `recipient_count`
-- `DraftBuilder::compose()` fasst die `Activity`-Einträge seit dem letzten
-  Versand in lesbaren Sätzen zusammen („Marie: Phase Einkauf → Anpassung“);
-  vor der Abstimmung zusätzlich, was die Lieferanten geändert haben (Preise,
-  nicht lieferbare Gebinde, Versand)
+- `DraftBuilder::compose()` schreibt pro Anlass einen fertigen Text: Betreff
+  und Einleitung mit der Frist („🤝 Bitte abstimmen bis Sa. 17.10.“), dazu
+  „So geht’s“ und „Bitte beachtet“ (Spannen, Toleranz, ganze Gebinde,
+  Abstimmen mit Begründung, Zahlung per Überweisung/PayPal, Abholung prüfen),
+  den restlichen Zeitplan aus den Fristen der Runde samt Abholterminen und
+  Abholort, Erinnerungen an offene Zahlungen (ohne Namen) und Erstattungen.
+  Vor der Abstimmung kommt dazu, was die Lieferanten geändert haben — nur
+  Gebinde, die der Vorschlag bestellt, die größten Änderungen zuerst
+  (höchstens zehn), nicht lieferbare Größen gewünschter Produkte, Versand
+  über 0 € und Gutschriften. Am Ende stehen die `Activity`-Einträge seit dem
+  letzten Versand („Marie: Phase Einkauf → Anpassung“) — ohne Buchhaltung
+  wie Zahlungen und Abholungen, Lieferanten-Schritte eines Tages in einer
+  Zeile, höchstens 15
 - Jeder Phasenwechsel (auch Start, Abbruch und „Als finale Bestellung
   wählen“) zeigt den passenden Text direkt im Dialog: anpassen, Empfänger
   wählen, „Phase wechseln“ — der Wechsel und der Versand sind ein Schritt.
@@ -628,6 +740,19 @@ gemachten Änderungen zusammenfasst.
 - `DraftSender` verschickt eine `RoundNotificationMail` pro Empfänger, mit dem
   Lead als Reply-To. Empfänger: im Entwurf und in der Einkaufsphase alle
   Gruppenmitglieder, danach die aktiven Teilnehmer der Runde (umschaltbar)
+- Unter dem Text ergänzt jede Mail einen Kasten „Für dich, …“ aus
+  `PersonalSummary`: der eigene offene Betrag mit Verwendungszweck und
+  PayPal-Link (nie für den Lead, in einer abgebrochenen Runde stattdessen,
+  was schon bezahlt wurde), fehlende Stimmen pro freigegebenem Vorschlag und
+  Erstattungen. `PersonalSummary::of()` rechnet Konsens und Zahlungen einmal
+  pro Versand
+- Erinnerungen (`NotificationKind::VoteReminder`, `PaymentReminder`) gehen nur
+  an `pendingVoterIds()` bzw. `openPaymentUserIds()`; der Button „An fehlende
+  Stimmen / offene Zahlungen erinnern“ (`remindAction`) erzeugt den Entwurf und
+  öffnet ihn zum Senden. Sie sprechen die Person mit „du“ an und lassen
+  Zeitplan und Verlauf weg
+- Beim Abbrechen schreibt `DraftBuilder::withReason()` den Grund aus dem Dialog
+  live als „**Grund:** …“ hinter die Einleitung
 
 Fällt eine Adresse beim Versand aus, gehen die übrigen trotzdem raus; der
 Entwurf gilt als verschickt, der Lead sieht, wen es nicht erreicht hat — so
@@ -697,6 +822,8 @@ Bilder, Text/CSV, Mails und Office-Dateien bis 10 MB.
 - Filament bringt seine deutschen Übersetzungen mit
 - Laravels Validierungs-, Login- und Passwort-Meldungen liegen auf Deutsch in
   `lang/de/` (mit `:Attribute`, damit Feldnamen großgeschrieben erscheinen)
+- Die Texte der Mail-Vorlagen von Laravel (Passwort-Reset, Grußformel,
+  Footer) übersetzt `lang/de.json`
 - Domänenspezifische Labels werden inline auf Deutsch geschrieben
   (`->label('Lieferant')`)
 
@@ -720,7 +847,7 @@ app/
 │   ├── Proposals/                ProposalBuilder, ProposalWorkflow, ProposalComparison,
 │   │                             ShareAdjustment (+ ProposalChanges, ItemChange)
 │   ├── Rounds/                   PhaseTransitioner, ConsensusChecker, ParticipantExclusion,
-│   │                             LeadHandover, CartService, OrderHistory, RoundUpDonation,
+│   │                             LeadHandover, CartService, NextRoundItems, OrderHistory, RoundUpDonation,
 │   │                             PriceObservationRecorder, SupplierFeedback, RoundPriceBook,
 │   │                             SupplierOrders, CatalogPrices, PackingList, VoteBook,
 │   │                             DeliveryCorrections
@@ -736,7 +863,7 @@ app/
 │   │   ├── Products/             ProductResource, Schemas/ProductForm, Pages/ViewProduct
 │   │   └── Suppliers/            SupplierResource, Pages/ViewSupplier,
 │   │                             RelationManagers/ProductsRelationManager
-│   ├── Pages/                    MyCart, MyOrders, Members, Auth/* (Login, Register,
+│   ├── Pages/                    MyCart, NextRound, MyOrders, Members, Auth/* (Login, Register,
 │   │                             EditProfile), Tenancy/*
 │   └── Widgets/                  MyTasks, CurrentRound, GroupStatsOverview
 ├── Http/Controllers/             InvitationController, AttachmentController, PackingListController
@@ -792,7 +919,8 @@ was sie gegenüber dem kopierten Vorschlag ändert (`partials/proposal-changes.b
 „Mein Warenkorb“ zeigt den eigenen Warenkorb mit voraussichtlichen Preisen
 und darunter das Sortiment der Runde zum Stöbern: Kacheln nach Kategorie,
 Suche, Filter nach Lieferant, Preis pro Einheit bei der aktuellen Gesamtmenge
-und freier Platz im Gebinde.
+und freier Platz im Gebinde. Ohne einkaufende Runde dasselbe für die nächste
+Runde, mit dem Sortiment der Gruppe und dem, was in den Warenkörben liegt (§9a).
 
 Bewusst doppelt: die Vorschläge in Anpassung und Bestätigung (sie gehören zu
 beiden Phasen) und die Prozentsätze der Beiträge in den Eckdaten und in der

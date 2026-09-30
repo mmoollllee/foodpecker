@@ -19,6 +19,7 @@ class PhaseTransitioner
         private ProposalWorkflow $workflow,
         private PriceObservationRecorder $priceObservations,
         private ProposalBuilder $builder,
+        private NextRoundItems $nextRound,
     ) {}
 
     /**
@@ -111,12 +112,26 @@ class PhaseTransitioner
             'reason' => $reason,
         ]);
 
+        // What members have in their carts for the next round goes into the
+        // round as it opens for shopping; what it won't order goes back.
+        if ($to === RoundPhase::Shopping) {
+            $this->nextRound->carryInto($round);
+        }
+
         if ($to === RoundPhase::Negotiating) {
             $this->prepareDraft($round);
         }
 
+        if ($to === RoundPhase::Payment) {
+            $this->nextRound->returnUnordered($round);
+        }
+
         if ($to === RoundPhase::Ordering) {
             $this->priceObservations->record($round);
+        }
+
+        if ($to === RoundPhase::Cancelled) {
+            $this->nextRound->returnAll($round);
         }
 
         return $round;

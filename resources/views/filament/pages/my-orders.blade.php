@@ -37,7 +37,7 @@
                     <thead class="border-b border-gray-200 text-left dark:border-white/10">
                         <tr>
                             <th class="py-2 pr-4 font-semibold">Produkt</th>
-                            <th class="px-3 py-2 font-semibold max-sm:hidden">Gebinde</th>
+                            <th class="px-3 py-2 font-semibold max-sm:hidden">Was wurde bestellt</th>
                             <th class="px-3 py-2 text-right font-semibold">Menge</th>
                             <th class="px-3 py-2 text-right font-semibold">Anteil</th>
                         </tr>

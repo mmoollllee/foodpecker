@@ -15,15 +15,18 @@
         <span class="text-xs underline">zur Zahlung</span>
     </a>
 @elseif ($this->canManage() && ($open->isNotEmpty() || $owedBack->isNotEmpty()))
-    <a href="?phase=payment" class="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-800 hover:bg-amber-500/15 dark:text-amber-200">
-        <span>
-            @if ($open->isNotEmpty())
-                Noch offen: {{ $open->count() }} {{ $open->count() === 1 ? 'Zahlung' : 'Zahlungen' }} über {{ Money::format((int) $open->sum(fn ($payment) => $payment->outstandingCents())) }}.
-            @endif
-            @if ($owedBack->isNotEmpty())
-                Zurückzuzahlen: {{ Money::format((int) $owedBack->sum(fn ($payment) => $payment->refundOwedCents())) }}.
-            @endif
-        </span>
-        <span class="text-xs underline">zu den Zahlungen</span>
-    </a>
+    <div class="mt-4 flex flex-wrap items-center gap-2">
+        <a href="?phase=payment" class="flex grow flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-800 hover:bg-amber-500/15 dark:text-amber-200">
+            <span>
+                @if ($open->isNotEmpty())
+                    Noch offen: {{ $open->count() }} {{ $open->count() === 1 ? 'Zahlung' : 'Zahlungen' }} über {{ Money::format((int) $open->sum(fn ($payment) => $payment->outstandingCents())) }}.
+                @endif
+                @if ($owedBack->isNotEmpty())
+                    Zurückzuzahlen: {{ Money::format((int) $owedBack->sum(fn ($payment) => $payment->refundOwedCents())) }}.
+                @endif
+            </span>
+            <span class="text-xs underline">zu den Zahlungen</span>
+        </a>
+        <x-foodpecker.action :action="($this->remindAction)(['kind' => 'payment_reminder'])" />
+    </div>
 @endif

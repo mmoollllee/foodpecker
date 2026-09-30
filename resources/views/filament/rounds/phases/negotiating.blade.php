@@ -47,7 +47,7 @@
         @if ($openPackages->isNotEmpty())
             <div class="mt-4 rounded-lg border border-sky-500/30 bg-sky-500/5 p-3 text-sm">
                 <p class="font-medium text-sky-800 dark:text-sky-200">Hilf mit, dass die Gebinde aufgehen</p>
-                <p class="mt-0.5 text-xs text-gray-600 dark:text-gray-400">Was übrig bleibt, zahlen alle mit. Nimm den Rest dazu — oder gib etwas ab, wenn dafür ein Gebinde wegfallen kann. Foodpecker lässt nur Änderungen zu, mit denen es besser aufgeht.</p>
+                <p class="mt-0.5 text-xs text-gray-600 dark:text-gray-400">Was übrig bleibt, zahlen alle mit, die aus dem geöffneten Gebinde etwas bekommen. Nimm den Rest dazu — oder gib etwas ab, wenn dafür ein Gebinde wegfallen kann. Foodpecker lässt nur Änderungen zu, mit denen es besser aufgeht.</p>
                 <ul class="mt-2 divide-y divide-sky-500/10">
                     @foreach ($openPackages as $item)
                         @php

@@ -296,7 +296,7 @@ it('switches to the next phase and sends the notification written in the same di
         ->set('selectedPhase', RoundPhase::Shopping->value)
         ->assertActionHasLabel('nextPhase', 'Weiter zu: Anpassung')
         ->mountAction('nextPhase')
-        ->assertActionDataSet(fn (array $data): bool => str_starts_with($data['subject'], '📞 Preise werden angefragt'))
+        ->assertActionDataSet(fn (array $data): bool => str_starts_with($data['subject'], '📞 Einkauf beendet, die Preise werden angefragt'))
         ->setActionData(['subject' => 'Die Preise werden angefragt', 'all_members' => false])
         ->callMountedAction()
         ->assertSet('selectedPhase', null);
@@ -508,6 +508,48 @@ it('sends a notification by mail to the participants and remembers it', function
 
     expect($draft->fresh()->isSent())->toBeTrue()
         ->and($draft->fresh()->recipient_count)->toBe(3);
+});
+
+it('reminds only those whose vote is still missing', function () {
+    Mail::fake();
+    publishAndConfirm($this->round, $this->proposal, $this->lead);
+    app(ProposalWorkflow::class)->vote($this->item, $this->ben, VoteValue::Up);
+    actingInGroup($this->lead, $this->group);
+
+    Livewire::test(ViewRound::class, ['record' => $this->round->id])
+        ->assertActionHidden(TestAction::make('remind')->arguments(['kind' => 'payment_reminder']))
+        ->callAction(TestAction::make('remind')->arguments(['kind' => 'vote_reminder']))
+        ->assertActionMounted('sendDraft')
+        ->callMountedAction()
+        ->assertHasNoActionErrors();
+
+    Mail::assertSent(RoundNotificationMail::class, 1);
+    Mail::assertSent(RoundNotificationMail::class, fn (RoundNotificationMail $mail): bool => $mail->hasTo($this->anna->email)
+        && $mail->envelope()->subject === '⏰ Deine Stimme fehlt noch — '.$this->round->title
+        && str_contains($mail->render(), 'Deine Stimme fehlt noch bei einer Position in „Vorschlag A“.'));
+});
+
+it('offers reminders only to whoever runs the round', function () {
+    publishAndConfirm($this->round, $this->proposal, $this->lead);
+    actingInGroup($this->anna, $this->group);
+
+    Livewire::test(ViewRound::class, ['record' => $this->round->id])
+        ->assertActionHidden(TestAction::make('remind')->arguments(['kind' => 'vote_reminder']));
+});
+
+it('writes the reason for cancelling into the notification', function () {
+    Mail::fake();
+    actingInGroup($this->lead, $this->group);
+
+    Livewire::test(ViewRound::class, ['record' => $this->round->id])
+        ->mountAction('cancelRound')
+        ->setActionData(['reason' => 'Der Lieferant hat Betriebsferien'])
+        ->assertActionDataSet(fn (array $data): bool => str_contains($data['body'], "abgebrochen — es wird nichts bestellt.\n\n**Grund:** Der Lieferant hat Betriebsferien"))
+        ->callMountedAction()
+        ->assertHasNoActionErrors();
+
+    expect($this->round->fresh()->phase)->toBe(RoundPhase::Cancelled)
+        ->and(NotificationDraft::where('round_id', $this->round->id)->sole()->body)->toContain('**Grund:** Der Lieferant hat Betriebsferien');
 });
 
 it('does not render lead buttons for participants', function () {
@@ -764,4 +806,65 @@ it('lets the lead note what arrived and shows everybody what they get back', fun
     Livewire::test(ViewRound::class, ['record' => $this->round->id])
         ->assertSee('Ein Sack ist gerissen')
         ->assertSee('statt 5 kg');
+});
+
+it('says at the start which wishes from the carts the round takes over and which keep waiting', function () {
+    $this->round->update(['phase' => RoundPhase::Draft]);
+    $this->round->availableProducts()->attach($this->rice->id);
+    CartItem::factory()->forNextRound($this->group)->exact(2)->create(['user_id' => $this->anna->id, 'product_id' => $this->rice->id]);
+    CartItem::factory()->forNextRound($this->group)->exact(1)->create(['user_id' => $this->anna->id, 'product_id' => productWithTier($this->group)->id]);
+    actingInGroup($this->lead, $this->group);
+
+    Livewire::test(ViewRound::class, ['record' => $this->round->id])
+        ->mountAction('startRound')
+        ->assertMountedActionModalSee([
+            'Aus den Warenkörben kommt beim Start in diese Runde, was passt: 1 Artikel von 1 Person.',
+            '1 Artikel aus den Warenkörben ist nicht im Sortiment dieser Runde — er bleibt für die nächste.',
+        ]);
+});
+
+it('shows the lead whose carried-over wishes nobody checked yet', function () {
+    $this->round->update(['phase' => RoundPhase::Shopping]);
+    CartItem::where('round_id', $this->round->id)->where('user_id', $this->anna->id)->update(['carried_over_at' => now()]);
+    actingInGroup($this->lead, $this->group);
+
+    Livewire::test(ViewRound::class, ['record' => $this->round->id])
+        ->assertSee(['Übernommen, noch nicht geprüft', '1 Artikel von '.$this->anna->first_name]);
+});
+
+it('fills a cell with what the person has in the cart for the next round and moves it into the round', function () {
+    $this->round->update(['phase' => RoundPhase::Shopping]);
+    $oil = productWithTier($this->group);
+    $waiting = CartItem::factory()->forNextRound($this->group)->exact(2)->create(['user_id' => $this->anna->id, 'product_id' => $oil->id]);
+    actingInGroup($this->lead, $this->group);
+
+    Livewire::test(ViewRound::class, ['record' => $this->round->id])
+        ->mountAction(TestAction::make('editCartItem')->arguments(['product' => $oil->id, 'user' => $this->anna->id]))
+        ->assertActionDataSet(['exact_quantity' => 2])
+        ->setActionData(['exact_quantity' => 3])
+        ->callMountedAction()
+        ->assertHasNoActionErrors();
+
+    $item = $this->round->cartItems()->where('user_id', $this->anna->id)->where('product_id', $oil->id)->sole();
+
+    expect($item->summary())->toBe('3 kg')
+        ->and($item->isCarriedOver())->toBeTrue();
+    $this->assertModelMissing($waiting);
+});
+
+it('takes wishes waiting for the next round into the round when the lead widens its selection', function () {
+    $this->round->update(['phase' => RoundPhase::Shopping]);
+    $this->round->availableProducts()->attach($this->rice->id);
+    $oil = productWithTier($this->group);
+    $waiting = CartItem::factory()->forNextRound($this->group)->exact(2)->create(['user_id' => $this->anna->id, 'product_id' => $oil->id]);
+    actingInGroup($this->lead, $this->group);
+
+    Livewire::test(ViewRound::class, ['record' => $this->round->id])
+        ->mountAction('editRound')
+        ->setActionData(['available_products' => [(string) $this->rice->id, (string) $oil->id]])
+        ->callMountedAction()
+        ->assertHasNoActionErrors();
+
+    expect($this->round->cartItems()->where('product_id', $oil->id)->sole()->isCarriedOver())->toBeTrue();
+    $this->assertModelMissing($waiting);
 });

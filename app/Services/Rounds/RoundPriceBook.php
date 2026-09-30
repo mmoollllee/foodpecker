@@ -2,6 +2,7 @@
 
 namespace App\Services\Rounds;
 
+use App\Models\Group;
 use App\Models\PriceTier;
 use App\Models\Product;
 use App\Models\Round;
@@ -27,12 +28,20 @@ class RoundPriceBook
         private ?int $groupId = null,
     ) {}
 
-    public static function for(Round $round): self
+    /**
+     * A round's prices — or, for the carts of a group's next round, the
+     * group's list prices: no supplier has confirmed anything yet.
+     */
+    public static function for(Round|Group $roundOrGroup): self
     {
+        if ($roundOrGroup instanceof Group) {
+            return new self(collect(), collect(), $roundOrGroup->id);
+        }
+
         return new self(
-            $round->packagePrices()->get()->keyBy('price_tier_id'),
-            $round->roundSuppliers()->get()->keyBy('supplier_id'),
-            $round->group_id,
+            $roundOrGroup->packagePrices()->get()->keyBy('price_tier_id'),
+            $roundOrGroup->roundSuppliers()->get()->keyBy('supplier_id'),
+            $roundOrGroup->group_id,
         );
     }
 

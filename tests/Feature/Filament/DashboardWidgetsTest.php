@@ -173,3 +173,42 @@ it('keeps reminding of open payments after the order went out', function () {
     expect(collect(Livewire::test(MyTasks::class)->viewData('tasks'))->firstWhere('title', 'Anteil für „'.$this->round->title.'“ überweisen')['description'])
         ->toStartWith('6,50 €');
 });
+
+it('tells whoever starts rounds when several people have something in their carts for the next round', function () {
+    $this->round->update(['phase' => RoundPhase::Completed]);
+    $rice = productWithTier($this->group, packageAmount: 10, priceCents: 3000);
+    CartItem::factory()->forNextRound($this->group)->exact(5)->create(['user_id' => $this->anna->id, 'product_id' => $rice->id]);
+    CartItem::factory()->forNextRound($this->group)->exact(5)->create(['user_id' => $this->ben->id, 'product_id' => $rice->id]);
+
+    actingInGroup($this->lead, $this->group);
+    Livewire::test(MyTasks::class)->assertSee('Für die nächste Runde: 2 Personen, ≈ 30,00 €');
+
+    actingInGroup($this->anna, $this->group);
+    Livewire::test(MyTasks::class)->assertDontSee('Für die nächste Runde: 2 Personen');
+});
+
+it('waits for the wishes of more than one person before it suggests a round', function () {
+    $this->round->update(['phase' => RoundPhase::Completed]);
+    CartItem::factory()->forNextRound($this->group)->exact(5)->create(['user_id' => $this->anna->id, 'product_id' => productWithTier($this->group)->id]);
+    actingInGroup($this->lead, $this->group);
+
+    Livewire::test(MyTasks::class)->assertDontSee('Für die nächste Runde:');
+});
+
+it('asks to check what the round took over from the own cart', function () {
+    $this->round->update(['phase' => RoundPhase::Shopping]);
+    CartItem::where('round_id', $this->round->id)->where('user_id', $this->anna->id)->update(['carried_over_at' => now()]);
+    actingInGroup($this->anna, $this->group);
+
+    Livewire::test(MyTasks::class)
+        ->assertSee(['Warenkorb für „'.$this->round->title.'“ prüfen', '1 Artikel aus deinem Warenkorb ist jetzt in dieser Runde — passt noch alles?']);
+});
+
+it('shows what the carts hold for the next round while no round is running', function () {
+    $this->round->update(['phase' => RoundPhase::Completed]);
+    CartItem::factory()->forNextRound($this->group)->exact(5)->create(['user_id' => $this->anna->id, 'product_id' => productWithTier($this->group, packageAmount: 10, priceCents: 3000)->id]);
+    actingInGroup($this->ben, $this->group);
+
+    Livewire::test(CurrentRound::class)
+        ->assertSee(['In den Warenkörben für die nächste Runde:', '1 Person · 1 Artikel · ≈ 30,00 €', 'Zum Warenkorb']);
+});

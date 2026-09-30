@@ -15,7 +15,7 @@
             <thead class="border-b border-gray-200 text-left dark:border-white/10">
                 <tr>
                     <th class="py-2 pr-4 font-semibold">Bestellt</th>
-                    <th class="px-3 py-2 font-semibold max-sm:hidden">Gebinde</th>
+                    <th class="px-3 py-2 font-semibold max-sm:hidden">Gebindegröße</th>
                     <th class="px-3 py-2 text-right font-semibold">Preis</th>
                     <th class="px-3 py-2 text-right font-semibold">pro {{ $product->unitLabel() }}</th>
                     <th class="px-3 py-2 font-semibold max-sm:hidden">Gruppe</th>

@@ -523,12 +523,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/mmoollllee/filament-date-range.git",
-                "reference": "7cc217fd1fa20e6c7d59ab510a12baaa628aca04"
+                "reference": "937616974ed5890fcebe87f062ca5ff834c0666a"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/mmoollllee/filament-date-range/zipball/7cc217fd1fa20e6c7d59ab510a12baaa628aca04",
-                "reference": "7cc217fd1fa20e6c7d59ab510a12baaa628aca04",
+                "url": "https://api.github.com/repos/mmoollllee/filament-date-range/zipball/937616974ed5890fcebe87f062ca5ff834c0666a",
+                "reference": "937616974ed5890fcebe87f062ca5ff834c0666a",
                 "shasum": ""
             },
             "require": {
@@ -567,7 +567,7 @@
             "support": {
                 "source": "https://github.com/mmoollllee/filament-date-range/tree/main"
             },
-            "time": "2026-09-29T10:53:59+00:00"
+            "time": "2026-09-30T13:31:47+00:00"
         },
         {
             "name": "danharrin/date-format-converter",

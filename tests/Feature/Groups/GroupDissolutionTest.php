@@ -328,3 +328,23 @@ it('takes the sizes the group arranged for itself along, and what it paid for th
         ->and($sack->fresh())->not->toBeNull()
         ->and(PriceObservation::where('product_id', $shared->id)->pluck('package_amount')->map(fn ($amount): float => (float) $amount)->all())->toBe([25.0]);
 });
+
+it('deletes the carts for the next round, along with the private products', function () {
+    $product = productWithTier($this->group);
+    $waiting = CartItem::factory()->forNextRound($this->group)->exact(2)->create(['user_id' => $this->members[0]->id, 'product_id' => $product->id]);
+
+    app(GroupDissolution::class)->dissolve($this->group, $this->owner);
+
+    $this->assertModelMissing($waiting);
+    expect(Product::withTrashed()->find($product->id))->toBeNull();
+});
+
+it('keeps private products another group has in its carts for the next round, archived', function () {
+    $product = productWithTier($this->group);
+    $waiting = CartItem::factory()->forNextRound($this->otherGroup)->exact(2)->create(['user_id' => $this->otherOwner->id, 'product_id' => $product->id]);
+
+    app(GroupDissolution::class)->dissolve($this->group, $this->owner);
+
+    expect(Product::withTrashed()->find($product->id)?->trashed())->toBeTrue();
+    $this->assertModelExists($waiting);
+});

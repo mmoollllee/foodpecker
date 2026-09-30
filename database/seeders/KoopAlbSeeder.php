@@ -18,10 +18,12 @@ use App\Models\Round;
 use App\Models\Supplier;
 use App\Models\SupplierAccount;
 use App\Models\User;
+use App\Services\Estimates\PriceEstimator;
 use App\Services\Groups\GroupPackages;
 use App\Services\Proposals\ProposalBuilder;
 use App\Services\Proposals\ProposalWorkflow;
 use App\Services\Rounds\CartService;
+use App\Services\Rounds\NextRoundItems;
 use App\Services\Rounds\PhaseTransitioner;
 use App\Services\Rounds\RoundUpDonation;
 use App\Services\Rounds\SupplierFeedback;
@@ -333,6 +335,33 @@ class KoopAlbSeeder extends Seeder
     }
 
     /**
+     * The coop ordered before carts outlived a round: replaying its orders
+     * takes nothing over and puts nothing back into the carts — otherwise
+     * the wishes one order didn't fill would turn up in the next one, which
+     * the spreadsheets don't have.
+     */
+    private function withoutNextRound(): NextRoundItems
+    {
+        return new class(app(CartService::class), app(PriceEstimator::class)) extends NextRoundItems
+        {
+            public function carryInto(Round $round): int
+            {
+                return 0;
+            }
+
+            public function returnUnordered(Round $round): int
+            {
+                return 0;
+            }
+
+            public function returnAll(Round $round): int
+            {
+                return 0;
+            }
+        };
+    }
+
+    /**
      * One order from the first wish to the last pickup.
      *
      * @param  array<string, array{net: float, sizes: list<float>, wish: array<string, float>, adjusted: array<string, float>}>  $order
@@ -340,7 +369,7 @@ class KoopAlbSeeder extends Seeder
     private function replay(int $number, array $order): void
     {
         $dates = self::ROUNDS[$number];
-        $phases = app(PhaseTransitioner::class);
+        $phases = app()->make(PhaseTransitioner::class, ['nextRound' => $this->withoutNextRound()]);
         $workflow = app(ProposalWorkflow::class);
 
         $this->at($dates['start'].' 09:00');

@@ -4,6 +4,7 @@ namespace Database\Factories;
 
 use App\Enums\QuantityMode;
 use App\Models\CartItem;
+use App\Models\Group;
 use App\Models\Product;
 use App\Models\Round;
 use App\Models\User;
@@ -23,6 +24,17 @@ class CartItemFactory extends Factory
             'quantity_mode' => QuantityMode::Exact,
             'exact_quantity' => 5,
         ];
+    }
+
+    /**
+     * In the cart for the group's next round — no round yet.
+     */
+    public function forNextRound(Group $group): static
+    {
+        return $this->state([
+            'group_id' => $group->id,
+            'round_id' => null,
+        ]);
     }
 
     public function exact(float $quantity): static

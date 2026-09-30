@@ -12,8 +12,11 @@ use App\Models\Group;
 use App\Models\Product;
 use App\Models\Round;
 use App\Models\User;
+use App\Services\Catalog\CatalogLayout;
 use App\Services\Estimates\PriceEstimator;
+use App\Services\Estimates\RoundEstimate;
 use App\Services\Rounds\CartService;
+use App\Services\Rounds\NextRoundItems;
 use App\Services\Rounds\OrderHistory;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -33,8 +36,11 @@ use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Url;
 
 /**
- * The own cart in the round the group is running. It can be changed while
- * the round is shopping and stays visible afterwards.
+ * The own cart — one for everything: what somebody wants in the round the
+ * group is running, and what waits for the next round because no round is
+ * shopping, the round doesn't sell it or the person can't take part.
+ * `CartService::put()` decides where a wish goes; the round's part stays
+ * visible once shopping is over.
  */
 class MyCart extends Page implements HasActions, HasSchemas
 {
@@ -63,9 +69,42 @@ class MyCart extends Page implements HasActions, HasSchemas
     #[Url]
     public ?int $supplier = null;
 
+    /**
+     * Whether the cart and the product overview are grouped by supplier —
+     * remembered for the session, like in the picker of a round's range.
+     */
+    public bool $bySupplier = true;
+
     protected ?Round $runningRound = null;
 
     protected bool $hasResolvedRunningRound = false;
+
+    protected ?RoundEstimate $nextRoundEstimate = null;
+
+    /**
+     * The products the add form can't offer again.
+     *
+     * @var array<int, int>|null
+     */
+    protected ?array $takenProductIds = null;
+
+    /**
+     * Where a wish for a product (or an item being changed) goes — asked
+     * many times while a form renders.
+     *
+     * @var array<string, Round|Group>
+     */
+    protected array $destinations = [];
+
+    public function mount(): void
+    {
+        $this->bySupplier = app(CatalogLayout::class)->groupsBySupplier();
+    }
+
+    public function updatedBySupplier(bool $bySupplier): void
+    {
+        app(CatalogLayout::class)->groupBySupplier($bySupplier);
+    }
 
     public function getTitle(): string|Htmlable
     {
@@ -101,14 +140,19 @@ class MyCart extends Page implements HasActions, HasSchemas
         ];
     }
 
+    /**
+     * Any product of the group, any time: it goes into the round that is
+     * shopping when the round sells it and you take part — otherwise into
+     * the cart for the next round.
+     */
     public function addItemAction(): Action
     {
         return Action::make('addItem')
-            ->label('Artikel hinzufügen')
+            ->label('Produkt hinzufügen')
             ->icon(Heroicon::Plus)
-            ->color('primary')
-            ->visible(fn (): bool => $this->canShop())
-            ->modalHeading('Artikel hinzufügen')
+            ->color('gray')
+            ->size('sm')
+            ->modalHeading('In den Warenkorb')
             ->modalDescription('Alle in der Gruppe sehen, was du in den Korb legst.')
             ->modalSubmitActionLabel('In den Warenkorb')
             ->fillForm(fn (array $arguments): array => [
@@ -118,25 +162,27 @@ class MyCart extends Page implements HasActions, HasSchemas
             ])
             ->schema(fn (): array => [
                 CartItemForm::productSelect(
-                    fn (): array => ($round = $this->getRunningRound()) ? $this->groupedProductOptions($round) : [],
-                    fn (Get $get): ?string => ($round = $this->getRunningRound()) ? $this->previousQuantityHint($round, (int) $get('product_id')) : null,
-                    fn (): ?Round => $this->getRunningRound(),
+                    fn (): array => $this->groupedProductOptions(Product::visibleTo($this->currentGroup())->get()),
+                    fn (Get $get): ?string => $this->productHint((int) $get('product_id')),
+                    fn (?Get $get = null): Round|Group => $this->destinationFor($get ? (int) $get('product_id') : 0),
+                    // Asked for every option.
+                    fn (): array => $this->takenProductIds ??= $this->productIdsInCart(),
                 ),
                 CartItemForm::productCard(),
-                ...CartItemForm::quantityFields(fn (): ?Round => $this->getRunningRound()),
-                CartItemForm::estimateHint(fn (): ?Round => $this->getRunningRound(), fn (): int => $this->currentUser()->id),
-                CartItemForm::preferredTierField(fn (): ?Round => $this->getRunningRound()),
+                ...CartItemForm::quantityFields(fn (?Get $get = null): Round|Group => $this->destinationFor($get ? (int) $get('product_id') : 0)),
+                CartItemForm::estimateHint(fn (?Get $get = null): Round|Group => $this->destinationFor($get ? (int) $get('product_id') : 0), fn (): int => $this->currentUser()->id),
+                CartItemForm::preferredTierField(fn (?Get $get = null): Round|Group => $this->destinationFor($get ? (int) $get('product_id') : 0)),
                 CartItemForm::notesField(),
             ])
             ->action(function (array $data): void {
-                $round = $this->getRunningRound();
-
-                if ($round && $this->attempt(fn () => app(CartService::class)->save($round, $this->currentUser(), $data))) {
-                    Notification::make()->title('Artikel im Warenkorb gespeichert.')->success()->send();
-                }
+                $this->putIntoCart($data);
             });
     }
 
+    /**
+     * Changes an own item — in the round while it is shopping, or waiting
+     * for the next round. One that the round takes now moves there.
+     */
     public function editItemAction(): Action
     {
         return Action::make('editItem')
@@ -145,38 +191,21 @@ class MyCart extends Page implements HasActions, HasSchemas
             ->color('gray')
             ->link()
             ->size('xs')
-            ->visible(fn (array $arguments): bool => $this->cartItemFromArguments($arguments) !== null)
+            ->visible(fn (array $arguments): bool => $this->ownItemFromArguments($arguments) !== null)
             ->modalHeading('Artikel ändern')
             ->modalSubmitActionLabel('Speichern')
-            ->fillForm(function (array $arguments): array {
-                $item = $this->cartItemFromArguments($arguments);
-
-                if (! $item) {
-                    return [];
-                }
-
-                return [
-                    ...$item->only(['product_id', 'exact_quantity', 'min_quantity', 'max_quantity', 'preferred_price_tier_id', 'exact_only', 'notes']),
-                    'quantity_mode' => $item->quantity_mode->value,
-                    'whole_packages' => $item->wantsWholePackages(),
-                ];
-            })
-            ->schema([
+            ->fillForm(fn (array $arguments): array => ($item = $this->ownItemFromArguments($arguments)) ? CartItemForm::formData($item) : [])
+            ->schema(fn (array $arguments): array => [
                 Hidden::make('product_id'),
                 CartItemForm::productCard(),
-                ...CartItemForm::quantityFields(fn (): ?Round => $this->getRunningRound()),
-                CartItemForm::estimateHint(fn (): ?Round => $this->getRunningRound(), fn (): int => $this->currentUser()->id),
-                CartItemForm::preferredTierField(fn (): ?Round => $this->getRunningRound()),
+                ...CartItemForm::quantityFields(fn (): Round|Group => $this->destinationForItem($arguments)),
+                CartItemForm::estimateHint(fn (): Round|Group => $this->destinationForItem($arguments), fn (): int => $this->currentUser()->id),
+                CartItemForm::preferredTierField(fn (): Round|Group => $this->destinationForItem($arguments)),
                 CartItemForm::notesField(),
             ])
             ->action(function (array $data, array $arguments): void {
-                $item = $this->cartItemFromArguments($arguments);
-
-                if ($item && $this->attempt(fn () => app(CartService::class)->save($item->round, $this->currentUser(), [
-                    ...$data,
-                    'product_id' => $item->product_id,
-                ]))) {
-                    Notification::make()->title('Artikel aktualisiert.')->success()->send();
+                if ($editing = $this->ownItemFromArguments($arguments)) {
+                    $this->putIntoCart($data, $editing);
                 }
             });
     }
@@ -189,14 +218,34 @@ class MyCart extends Page implements HasActions, HasSchemas
             ->color('danger')
             ->link()
             ->size('xs')
-            ->visible(fn (array $arguments): bool => $this->cartItemFromArguments($arguments) !== null)
+            ->visible(fn (array $arguments): bool => $this->ownItemFromArguments($arguments) !== null)
             ->requiresConfirmation()
             ->modalHeading('Artikel entfernen?')
             ->action(function (array $arguments): void {
-                $item = $this->cartItemFromArguments($arguments);
+                $item = $this->ownItemFromArguments($arguments);
 
                 if ($item && $this->attempt(fn () => app(CartService::class)->remove($item, $this->currentUser()))) {
                     Notification::make()->title('Artikel entfernt.')->success()->send();
+                }
+            });
+    }
+
+    /**
+     * Everything the round took over from the cart stays as it is.
+     */
+    public function confirmCarriedOverAction(): Action
+    {
+        return Action::make('confirmCarriedOver')
+            ->label('Passt alles')
+            ->icon(Heroicon::OutlinedCheck)
+            ->color('success')
+            ->size('sm')
+            ->visible(fn (): bool => $this->canShop())
+            ->action(function (): void {
+                $round = $this->getRunningRound();
+
+                if ($round && $this->attempt(fn () => app(CartService::class)->markReviewed($round, $this->currentUser()))) {
+                    Notification::make()->title('Danke fürs Prüfen!')->success()->send();
                 }
             });
     }
@@ -237,43 +286,66 @@ class MyCart extends Page implements HasActions, HasSchemas
             });
     }
 
+    /**
+     * One cart: the round's part while a round is running, and what waits
+     * for the next round. The catalog is the round's while it is shopping
+     * and you take part — otherwise the group's, for the next round.
+     */
     public function getViewData(): array
     {
         $round = $this->getRunningRound();
-
-        if ($round === null) {
-            return ['round' => null];
-        }
-
-        $participant = $round->participantFor($this->currentUser());
-        $items = $round->cartItems()
+        $group = $this->currentGroup();
+        $canShop = $this->canShop();
+        $participant = $round?->participantFor($this->currentUser());
+        $items = $round?->cartItems()
             ->where('user_id', $this->currentUser()->id)
             ->with(['product.supplier', 'product.priceTiers', 'preferredTier'])
+            ->get() ?? collect();
+        $nextItems = $group->nextRoundItems()
+            ->where('user_id', $this->currentUser()->id)
+            ->with(['product.supplier', 'product.priceTiers', 'product.groupPriceTiers', 'preferredTier', 'returnedFrom'])
+            ->orderBy('created_at')
+            ->orderBy('id')
             ->get();
-        $products = $this->canShop() ? $this->orderableProducts($round) : collect();
+        $products = $canShop
+            ? $this->orderableProducts($round)
+            : Product::visibleTo($group)->with(['supplier', 'priceTiers'])->get();
+        // Only for the round's part, which shows once you have something in it or can shop.
+        $estimate = $round && ($canShop || $items->isNotEmpty()) ? app(PriceEstimator::class)->estimate($round) : null;
+        $stillAvailable = Product::visibleTo($group)->whereIn('products.id', $nextItems->pluck('product_id'))->pluck('products.id');
+        $suppliers = $products->pluck('supplier')->filter()->unique('id')->sortBy('name')->values();
+        // With a single supplier every product would be under the same heading.
+        $bySupplier = $this->bySupplier && $suppliers->count() > 1;
 
         return [
             'round' => $round,
+            'group' => $group,
             'participant' => $participant,
             'items' => $items,
-            'canShop' => $this->canShop(),
-            'isFull' => $round->phase === RoundPhase::Shopping && $participant === null && $round->hasReachedParticipantLimit(),
-            'suggestions' => $this->canShop() ? $this->previousSuggestions($round) : collect(),
-            'roundUrl' => RoundResource::getUrl('view', ['record' => $round]),
-            'estimate' => app(PriceEstimator::class)->estimate($round),
-            'catalog' => $this->filterProducts($products)
-                ->sortBy(fn (Product $product): string => sprintf('%02d %s', $product->category?->sortOrder() ?? 99, $product->name))
-                ->groupBy(fn (Product $product): string => $product->category instanceof ProductCategory ? $product->category->getLabel() : 'Sonstiges'),
+            // Both parts of the cart by supplier, like the catalog.
+            'itemSections' => app(CatalogLayout::class)->itemSections($items, $this->bySupplier),
+            'canShop' => $canShop,
+            'isFull' => $round?->phase === RoundPhase::Shopping && $participant === null && $round->hasReachedParticipantLimit(),
+            'suggestions' => $canShop ? $this->previousSuggestions($round) : collect(),
+            'roundUrl' => $round ? RoundResource::getUrl('view', ['record' => $round]) : null,
+            'estimate' => $estimate,
+            'nextItems' => $nextItems,
+            'nextItemSections' => app(CatalogLayout::class)->itemSections($nextItems, $this->bySupplier),
+            // Archived since, or no longer shared with the group: only to remove.
+            'unavailableIds' => $nextItems->pluck('product_id')->map(fn ($id): int => (int) $id)->diff($stillAvailable->map(fn ($id): int => (int) $id))->values()->all(),
+            // Why a wish waits for the next round while the round is shopping.
+            'reasons' => $canShop ? app(NextRoundItems::class)->reasonsFor($round, $this->currentUser(), $nextItems) : collect(),
+            'nextRoundEstimate' => $canShop ? null : $this->nextRoundEstimate(),
+            'carriedOver' => $canShop ? $items->filter(fn (CartItem $item): bool => $item->isCarriedOver())->count() : 0,
+            'catalogEstimate' => $canShop ? $estimate : $this->nextRoundEstimate(),
+            'catalog' => app(CatalogLayout::class)->sections($this->filterProducts($products), $bySupplier),
+            'bySupplier' => $bySupplier,
             'categories' => $products->pluck('category')->filter()->unique()->sortBy(fn (ProductCategory $category): int => $category->sortOrder())->values(),
-            'suppliers' => $products->pluck('supplier')->filter()->unique('id')->sortBy('name')->values(),
-            'myItems' => $items->keyBy('product_id'),
-            'demand' => $round->activeCartItems()->get()->groupBy('product_id'),
+            'suppliers' => $suppliers,
+            // Every product is only once in the cart — in the round until its order is chosen, or waiting.
+            'myItems' => ($round?->holdsWishesOf($this->currentUser()) ? $items : collect())->concat($nextItems)->keyBy('product_id'),
+            'demand' => ($canShop ? $round->activeCartItems() : $group->nextRoundItems())->get()->groupBy('product_id'),
         ];
-    }
-
-    public function filterByCategory(?string $category): void
-    {
-        $this->category = $this->category === $category ? null : $category;
     }
 
     /**
@@ -330,13 +402,13 @@ class MyCart extends Page implements HasActions, HasSchemas
             return collect();
         }
 
-        $inCart = $round->cartItems()->where('user_id', $this->currentUser()->id)->pluck('product_id')->all();
+        $inCart = $this->productIdsInCart();
         $available = $round->availableProductsForCart()->pluck('products.id')->all();
 
         $suggestions = app(OrderHistory::class)
             ->previousQuantities($this->currentUser(), $round)
             ->filter(fn (array $suggestion): bool => in_array($suggestion['product_id'], $available, true)
-                && ! in_array($suggestion['product_id'], $inCart, true));
+                && ! in_array((int) $suggestion['product_id'], $inCart, true));
         $products = Product::query()->whereIn('id', $suggestions->pluck('product_id'))->get()->keyBy('id');
 
         return $suggestions
@@ -362,37 +434,142 @@ class MyCart extends Page implements HasActions, HasSchemas
         return $round !== null && $this->currentUser()->can('shop', $round);
     }
 
+    protected function currentGroup(): Group
+    {
+        /** @var Group $group */
+        $group = Filament::getTenant();
+
+        return $group;
+    }
+
     /**
-     * Only the own items of the running round, and only while it is shopping.
+     * What the carts for the next round would cost with today's list
+     * prices — goods only.
+     */
+    protected function nextRoundEstimate(): RoundEstimate
+    {
+        return $this->nextRoundEstimate ??= app(PriceEstimator::class)->estimateNextRound($this->currentGroup());
+    }
+
+    /**
+     * Puts a wish where it belongs and says where that is.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    protected function putIntoCart(array $data, ?CartItem $editing = null): void
+    {
+        $item = null;
+
+        $saved = $this->attempt(function () use ($data, $editing, &$item): void {
+            $item = app(CartService::class)->put($this->currentGroup(), $this->currentUser(), $data, $editing);
+        });
+
+        if ($saved && $item instanceof CartItem) {
+            Notification::make()
+                ->title($item->isForNextRound() ? 'Im Warenkorb für die nächste Runde.' : 'Im Warenkorb für „'.$item->round?->title.'“.')
+                ->success()
+                ->send();
+        }
+    }
+
+    /**
+     * Where a wish for the product would go.
+     */
+    protected function destinationFor(int $productId): Round|Group
+    {
+        return $this->destinations['product:'.$productId] ??= app(CartService::class)
+            ->destinationFor($this->currentGroup(), $this->currentUser(), $productId);
+    }
+
+    /**
+     * Where the item being changed goes when it is saved.
      *
      * @param  array<string, mixed>  $arguments
      */
-    protected function cartItemFromArguments(array $arguments): ?CartItem
+    protected function destinationForItem(array $arguments): Round|Group
     {
-        $round = $this->getRunningRound();
+        $key = 'item:'.(int) ($arguments['item'] ?? 0);
 
-        if ($round?->phase !== RoundPhase::Shopping) {
+        if (isset($this->destinations[$key])) {
+            return $this->destinations[$key];
+        }
+
+        $item = $this->ownItemFromArguments($arguments);
+
+        return $item === null
+            ? $this->currentGroup()
+            : $this->destinations[$key] = app(CartService::class)
+                ->destinationFor($this->currentGroup(), $this->currentUser(), (int) $item->product_id, $item);
+    }
+
+    /**
+     * Below the product: where the wish goes, and what you got last time.
+     */
+    protected function productHint(int $productId): ?string
+    {
+        if ($productId <= 0) {
             return null;
         }
 
-        return $round->cartItems()
+        $round = $this->getRunningRound();
+        $destination = $this->destinationFor($productId);
+        $where = match (true) {
+            $destination instanceof Round => "Kommt in „{$destination->title}“.",
+            $this->canShop() => "„{$round->title}“ hat das Produkt nicht — es kommt in die nächste Runde.",
+            default => 'Kommt in die nächste Runde.',
+        };
+
+        return trim($where.' '.($round ? $this->previousQuantityHint($round, $productId) : ''));
+    }
+
+    /**
+     * An own item that can still change: in the round while it is shopping
+     * and you take part, or waiting for the next round — only of the current
+     * group.
+     *
+     * @param  array<string, mixed>  $arguments
+     */
+    protected function ownItemFromArguments(array $arguments): ?CartItem
+    {
+        $item = CartItem::query()
             ->with('round')
+            ->where('group_id', $this->currentGroup()->id)
             ->where('user_id', $this->currentUser()->id)
             ->find((int) ($arguments['item'] ?? 0));
+
+        if ($item === null || $item->isForNextRound()) {
+            return $item;
+        }
+
+        return $this->canShop() && $this->getRunningRound()->is($item->round) ? $item : null;
+    }
+
+    /**
+     * The products in the own cart — each can only be added once.
+     *
+     * @return array<int, int>
+     */
+    protected function productIdsInCart(): array
+    {
+        return app(CartService::class)
+            ->cartOf($this->currentGroup(), $this->currentUser())
+            ->pluck('product_id')
+            ->map(fn ($id): int => (int) $id)
+            ->all();
     }
 
     /**
      * Product options grouped by category, with the supplier as suffix.
      *
+     * @param  Collection<int, Product>  $products
      * @return array<string, array<int, string>>
      */
-    protected function groupedProductOptions(Round $round): array
+    protected function groupedProductOptions(Collection $products): array
     {
-        return $round->availableProductsForCart()
-            ->with('supplier')
-            ->get()
-            ->sortBy(fn (Product $product): string => sprintf('%02d %s', $product->category?->sortOrder() ?? 99, $product->name))
-            ->groupBy(fn (Product $product): string => $product->category instanceof ProductCategory ? $product->category->getLabel() : 'Sonstiges')
+        return $products
+            ->loadMissing('supplier')
+            ->sortBy(fn (Product $product): string => $product->catalogSortKey())
+            ->groupBy(fn (Product $product): string => $product->categoryLabel())
             ->map(fn (Collection $products): array => $products
                 ->mapWithKeys(fn (Product $product): array => [
                     $product->id => $product->supplier ? $product->name.' · '.$product->supplier->name : $product->name,
