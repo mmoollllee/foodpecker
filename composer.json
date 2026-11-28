@@ -1,10 +1,10 @@
 {
     "$schema": "https://getcomposer.org/schema.json",
-    "name": "laravel/laravel",
+    "name": "mmoollllee/foodpecker",
     "type": "project",
-    "description": "The skeleton application for the Laravel framework.",
+    "description": "Open-Source-Plattform für kollektive Sammelbestellungen direkt beim Hersteller.",
     "keywords": ["laravel", "framework"],
-    "license": "MIT",
+    "license": "AGPL-3.0-or-later",
     "require": {
         "php": "^8.3",
         "filament/filament": "^5.0",

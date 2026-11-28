@@ -1,11 +1,11 @@
 # Vision
 
-Zunächst entsteht hier ein **Prototyp**, der im eigenen Freundeskreis genutzt und getestet wird. Ziel ist erstmal ein maßgeschneidertes Stück Software für uns selbst zu bauen.
+Zunächst entsteht hier ein **Prototyp**, der im eigenen Freundeskreis genutzt und getestet wird. Ziel ist erstmal, ein maßgeschneidertes Stück Software für uns selbst zu bauen.
 Dies wird gleich so gemacht, dass mehrere Gruppen eine gemeinsame Software-Instanz parallel nutzen können.
 
 Wenn sich der Prototyp bewährt, soll Foodpecker auf eine solide, gemeinnützige Grundlage gestellt werden — etwa als **gemeinnütziger Verein**.
 
-Der bereits im Konzept vorgesehene Beitrag (1 % der Bestellsumme, freiwillig erhöhbar) fließt in diesen Träger und finanziert:
+Der im [Konzept](concept.md#plattformbeitrag) vorgesehene Plattformbeitrag (1 % der Bestellsumme, freiwillig erhöhbar) fließt in diesen Träger und finanziert:
 - Betrieb und Infrastruktur der Plattform
 - Weiterentwicklung und Wartung
 - die unten beschriebene aktive Arbeit am Ökosystem
@@ -15,11 +15,11 @@ Der bereits im Konzept vorgesehene Beitrag (1 % der Bestellsumme, freiwillig erh
 Je nach verfügbaren Mitteln soll der Träger über den reinen Betrieb hinaus aktiv werden:
 
 - **Werben für die Plattform** — neue Gruppen gewinnen, anleiten, unterstützen und das Konzept des kollektiven Direkteinkaufs bekannter machen.
-- **Brücken zu Direktvermarktern bauen** — die Plattform so weiterentwickeln, dass sie nicht nur für Einkaufsgruppen, sondern auch für die Erzeugerseite attraktiv wird.
+- **Brücken zu Direktvermarktern bauen** — die Plattform so weiterentwickeln, dass sie nicht nur für Einkaufsgruppen, sondern auch für die Erzeugerseite attraktiv wird (siehe unten).
 
 ## Mehrwert für Hersteller & Direktvermarkter
 
-Foodpecker kann perspektivisch auch für die **Erzeugerseite** spannende Funktionen bieten. Mögliche Szenarien:
+Mögliche Szenarien:
 
 **Restposten retten statt wegwerfen.**
 Ein Hersteller hat eine Charge, die er sonst nicht losbekommt. Über die Plattform erreicht er einen treuen Kundenkreis, der die Produkte zuverlässig abnimmt — und vielleicht vor der Tonne rettet.
