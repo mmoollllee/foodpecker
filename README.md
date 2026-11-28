@@ -20,9 +20,9 @@ Der Name ist ein Wortspiel mit dem englischen *Woodpecker*, genauer dem **[Eiche
 
 ## Kernfunktionen
 
-- **Multi-Tenancy** — Mehrere Gruppen nutzen eine Plattform, jede in ihrem eigenen Raum. Hersteller und Produkte können für alle Gruppen freigegeben werden; echte Bestellpreise fließen als Richtwerte zurück in die Produktdaten.
+- **Multi-Tenancy** — Mehrere Gruppen nutzen eine Plattform, jede in ihrem eigenen Raum. Hersteller und Produkte können für alle Gruppen freigegeben und gemeinsam gepflegt werden; echte Bestellpreise fließen als Richtwerte zurück in die Produktdaten.
 - **Flexible Verpackungslogik** — Abwiegbare Großgebinde, Mengenstaffeln mit Preisvorteil, teilbare Paletten und nicht teilbare Packungen.
-- **Kollaborative Bestellrunden** — Mit definiertem Zeitplan (Einkauf → Verhandlung → Bestätigung → Zahlung → Bestellung → Lieferung → Abholung), koordiniert von einem Lead.
+- **Kollaborative Bestellrunden** — Über einen oder mehrere Hersteller, mit definiertem Zeitplan (Einkauf → Verhandlung → Bestätigung → Zahlung → Bestellung → Lieferung → Abholung) und koordiniert von einem Lead.
 - **Flexible Warenkörbe** — Pro Artikel entweder eine exakte Menge oder eine flexible Spanne („zwischen 1 und 3 kg") für faire Aufteilung.
 - **Konsens-basierte Bestellung** — Lead und Teilnehmer schlagen Bestellversionen vor, alle stimmen pro Position mit Daumen hoch/runter ab. Aufgegeben wird nur eine einstimmig bestätigte Version.
 - **Manuelle, editierbare Benachrichtigungen** — Das System erzeugt einen Änderungs-Entwurf, den der Lead vor dem Versand anpassen kann. Kein E-Mail-Spam.

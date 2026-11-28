@@ -10,8 +10,8 @@ Das System ist Multi-Tenant aufgebaut: Verschiedene Gruppen (Tenants) nutzen ein
 
 Es gibt drei Rollen pro Gruppe:
 
-- **Owner**: Ersteller der Gruppe. Hat alle Berechtigungen, kann die Gruppe löschen und als Einziger Mitglieder aus der Gruppe entfernen (austreten kann jeder).
-- **Moderator**: Kann Produkte und Hersteller erstellen und bearbeiten, Runden einleiten (tbd, siehe [Runde öffnen](#runde-öffnen)), neue Teilnehmer einladen und deren Rollen zuweisen.
+- **Owner**: Ersteller der Gruppe. Hat alle Berechtigungen, kann die Gruppe löschen und als Einziger Mitglieder aus der Gruppe entfernen. Austreten kann jeder; tritt der Owner aus, wird automatisch das dienstälteste Mitglied Owner.
+- **Moderator**: Kann Produkte und Hersteller erstellen und bearbeiten, Runden starten, neue Teilnehmer einladen und deren Rollen zuweisen.
 - **Participant**: Kann einkaufen und Warenkörbe füllen. Hat keine Verwaltungsrechte.
 
 Alle Mitglieder können sehen, was andere in ihren Warenkörben haben — volle Transparenz innerhalb der Gruppe. Pro Runde kommt die Rolle des [Leads](#runden-lead) hinzu.
@@ -25,6 +25,8 @@ Hersteller können von allen Moderatoren angelegt werden, inkl. Hinweisen zu Ver
 - **Privat**: Hersteller ist nur in der eigenen Gruppe sichtbar
 - **Öffentlich**: Hersteller wird mit anderen Gruppen geteilt und kann von allen Gruppen verwendet werden
 
+Öffentliche Hersteller und ihre Produkte dürfen die Moderatoren aller Gruppen bearbeiten; der [Aktivitäten-Stream](#aktivitäten-stream) macht Änderungen nachvollziehbar. Perspektivisch braucht es dafür ein Bestätigungssystem für Änderungen, ähnlich wie bei Wikipedia.
+
 ### Produkte
 
 Jedes Produkt hat:
@@ -36,7 +38,7 @@ Jedes Produkt hat:
 
 ### Preise als Richtwerte
 
-Neben dem eingepflegten, prognostizierten Preis listet das System auch die Preise aus tatsächlich abgeschlossenen Bestellungen als Richtwerte. So entsteht über die Zeit ein realistisches Bild der tatsächlichen Hersteller-Preise, das allen teilnehmenden Gruppen bei der Planung hilft.
+Neben dem eingepflegten, prognostizierten Preis listet das System auch die Preise aus tatsächlich abgeschlossenen Bestellungen als Richtwerte. Bei öffentlichen Produkten sehen alle Gruppen diese Preise. So entsteht über die Zeit ein realistisches Bild der tatsächlichen Hersteller-Preise, das allen teilnehmenden Gruppen bei der Planung hilft.
 
 ### Aktivitäten-Stream
 
@@ -45,7 +47,7 @@ Produkte und Hersteller haben jeweils einen **Aktivitäten-Stream**, der dokumen
 - Notizen (evtl. mit Dateianhängen) von Moderatoren oder Leads, z.B.:
   > „Hersteller XY war am XX.XX. nicht besonders gut auf uns zu sprechen. Nächstes Mal besonders freundlich und vorsichtig anfragen ✌️"
 
-Diese Notizen und Dokumente sind besonders bei öffentlichen Herstellern wertvoll, da andere Gruppen von den Erfahrungen profitieren können.
+Notizen und Anhänge sind wahlweise privat (nur eigene Gruppe) oder öffentlich. Öffentliche Notizen sind besonders bei öffentlichen Herstellern wertvoll, da andere Gruppen von den Erfahrungen profitieren können.
 
 ### Verpackungs-Szenarien
 
@@ -65,21 +67,19 @@ Spaghetti gibt es in 250 g Packungen oder in 2 kg Packungen. Jede Packung geht a
 
 ## Runden — Der Bestellzyklus
 
-Eine Runde ist ein kompletter Bestellzyklus mit klar definierten Phasen (siehe [Bestellprozess im Detail](#bestellprozess-im-detail)).
+Eine Runde ist ein kompletter Bestellzyklus mit klar definierten Phasen (siehe [Bestellprozess im Detail](#bestellprozess-im-detail)). Sie kann Produkte mehrerer Hersteller umfassen.
 
 ### Runde öffnen
 
-Beim Start einer neuen Runde werden festgelegt:
+Moderatoren (und der Owner) können eine neue Runde starten und legen dabei fest:
 
+- **Hersteller**: einer oder mehrere, deren Produkte in der Runde bestellt werden können
 - **Zeitplan**: voraussichtliche Deadlines für die einzelnen Phasen
 - **Abholort** und **1–3 feste Abholtermine**
 - **Maximale Teilnehmerzahl**: optional, falls der Abholort beispielsweise nur für max. 5 Personen ausgelegt ist
 - **Aufwandsentschädigung des Leads**: in Prozent der Bestellsumme (siehe [Finanzielles Modell](#finanzielles-modell))
 
 Alle Termine können bei Bedarf verschoben werden (z.B. wenn der Hersteller langsamer ist oder die Lieferung sich verzögert, oder jemand noch keine Rückmeldung gegeben hat und der Lead noch warten möchte).
-
-> **tbd:** Noch nicht entschieden ist, ob nur Moderatoren oder alle Mitglieder Runden starten dürfen. Stand im Code: Rollen und Runden sind noch nicht umgesetzt.
-
 ### Runden-Lead
 
 Der Ersteller der Runde ist der initiale Lead und führt die Runde durch alle Phasen des [Bestellprozesses](#bestellprozess-im-detail). Außerdem kann der Lead:
@@ -97,13 +97,13 @@ Teilnehmer füllen ihre Warenkörbe. Pro Artikel geben sie eine von zwei Mengena
 Diese Angaben helfen dem Lead und dem System, eine faire Aufteilung vorzuschlagen, welche die Verpackungsbeschränkungen einhält. Eine Übersichtsseite zeigt die Anzahl der Teilnehmer, die kumulierten Mengen, den Zeitplan und die übrigen Rahmenbedingungen der Bestellrunde.
 
 ### 2. Verhandlungsphase (ca. 5 Werktage)
-Der Lead verhandelt mit dem Hersteller basierend auf den potentiellen Gesamtmengen und holt die finalen Preise und Konditionen ein.
+Der Lead verhandelt mit den Herstellern basierend auf den potentiellen Gesamtmengen und holt die finalen Preise und Konditionen ein.
 
 ### 3. Finalisierungs- / Bestätigungsphase (ca. 1 Woche)
 Der Lead schlägt eine finale Bestellversion vor, die:
 - Alle (eventuell frisch aktualisierten) Verpackungsbeschränkungen einhält
 - Die individuellen Wünsche und Flexibilitätsangaben fair berücksichtigt
-- Die endgültigen verhandelten Preise inkl. Versandkosten (gleichmäßig aufgeteilt) enthält
+- Die endgültigen verhandelten Preise inkl. Versandkosten enthält (je Hersteller gleichmäßig auf die Teilnehmer verteilt, die dort bestellen)
 - Die Aufwandsentschädigung, den Plattformbeitrag und ggf. freiwillige Aufrundungen ausweist
 
 **Abstimmung:**
@@ -120,8 +120,8 @@ Der Lead sieht alle Versionen mit den jeweiligen Zustimmungen und wählt eine au
 ### 4. Zahlungsphase (ca. 1 Woche)
 Teilnehmer zahlen den Lead außerhalb der Plattform (Banküberweisung, bar, etc.). Der Lead markiert im System, wer bezahlt hat und wer nicht.
 
-### 5. Bestellung beim Hersteller
-Erst wenn alle Teilnehmer der finalen Bestellversion bezahlt haben, gibt der Lead die Bestellung tatsächlich beim Hersteller auf.
+### 5. Bestellung bei den Herstellern
+Erst wenn alle Teilnehmer der finalen Bestellversion bezahlt haben, gibt der Lead die Bestellungen tatsächlich bei den Herstellern auf.
 
 ### 6. Wartezeit auf Lieferung
 Variabel je nach Hersteller (laut Bestellbestätigung). Der Lead kann Status-Updates an die Gruppe schicken.
