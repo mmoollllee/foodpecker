@@ -1,7 +1,9 @@
 @import 'tailwindcss';
 
+/* Tailwind skips vendor/, so a package with classes of its own needs its line here. The
+   view cache (storage/framework/views) is left out on purpose: it holds every view compiled
+   so far, so the stylesheet would depend on which pages had been opened before. */
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
-@source '../../storage/framework/views/*.php';
 @source '../**/*.blade.php';
 @source '../**/*.js';
 
