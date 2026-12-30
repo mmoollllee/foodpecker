@@ -354,7 +354,7 @@ it('shows the cart of the running round and opens the add modal without a Bindin
     // Modal öffnet sauber — Regression-Test für BindingResolutionException beim Schema-Closure
     $page->click('button:has-text("Hinzufügen") >> nth=0')
         ->wait(1)
-        ->assertSee('Artikel hinzufügen')
+        ->assertSee('Alle in der Gruppe sehen, was du in den Korb legst.')
         ->assertSee('Mengenangabe')
         ->assertSee('Produkt')
         ->assertNoJavaScriptErrors()

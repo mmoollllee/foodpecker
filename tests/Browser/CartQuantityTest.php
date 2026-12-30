@@ -23,9 +23,10 @@ it('lets the browser submit tenths and whole amounts of bulk goods', function (s
         'actionArguments' => ['product' => $this->spirelli->id],
     ]))
         ->fill('input[id$="exact_quantity"]', $quantity)
-        ->press('In den Warenkorb');
+        // The dialog has the same words as its heading, press() would click that.
+        ->click('button[type=submit]:has-text("In den Warenkorb")');
 
-    $page->assertSee('Artikel im Warenkorb gespeichert.')
+    $page->assertSee('Im Warenkorb für „Frühjahr-Bestellung 2026“.')
         ->assertNoJavaScriptErrors();
     $this->assertDatabaseHas('cart_items', [
         'user_id' => $this->marie->id,
