@@ -13,15 +13,11 @@ use App\Services\Invitations\GroupInvitationService;
 use BackedEnum;
 use Closure;
 use Filament\Actions\Action;
-use Filament\Actions\Concerns\InteractsWithActions;
-use Filament\Actions\Contracts\HasActions;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
-use Filament\Schemas\Concerns\InteractsWithSchemas;
-use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
@@ -33,10 +29,8 @@ use Illuminate\Validation\ValidationException;
  * moderators invite and assign roles; only the owner removes people and
  * hands the group over; everybody else may leave.
  */
-class Members extends Page implements HasActions, HasSchemas
+class Members extends Page
 {
-    use InteractsWithActions;
-    use InteractsWithSchemas;
     use ResolvesAuthorNames;
 
     /**

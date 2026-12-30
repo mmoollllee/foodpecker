@@ -20,15 +20,11 @@ use App\Services\Rounds\NextRoundItems;
 use App\Services\Rounds\OrderHistory;
 use BackedEnum;
 use Filament\Actions\Action;
-use Filament\Actions\Concerns\InteractsWithActions;
-use Filament\Actions\Contracts\HasActions;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Hidden;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Utilities\Get;
-use Filament\Schemas\Concerns\InteractsWithSchemas;
-use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Collection;
@@ -42,11 +38,8 @@ use Livewire\Attributes\Url;
  * `CartService::put()` decides where a wish goes; the round's part stays
  * visible once shopping is over.
  */
-class MyCart extends Page implements HasActions, HasSchemas
+class MyCart extends Page
 {
-    use InteractsWithActions;
-    use InteractsWithSchemas;
-
     protected string $view = 'filament.pages.my-cart';
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedShoppingBag;
